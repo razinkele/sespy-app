@@ -520,3 +520,69 @@ def test_isa_change_clears_both(monkeypatch):
     assert not _has_table(html)
     assert not _has_unc(html)
     assert UNC_BTN not in html
+
+
+# ------------------------------------------------- real library results ----
+
+def test_real_uncertainty_renders_columns_and_captions():
+    # No fakes: the real propagation_sensitivity result goes through the
+    # panel (interactive preset, sample model) and the CSV body.
+    with test_server(Harness().server, timeout_secs=90) as ts:
+        iv = _start(ts)
+        _run_to_table(ts, iv)
+        scope_ok = ts.is_ok
+        iv.set_inputs(prop_unc_run=1)
+        _settle(ts, iv, lambda s: _has_unc(s) or "alert-danger" in s, secs=90.0)
+        html = _summary(iv)
+        assert ts.is_ok, ts.error
+    assert scope_ok
+    assert _has_unc(html), html
+    assert HOLDS_COL in html
+    assert UNC_CAPTION in html
+
+
+def test_real_results_feed_the_csv():
+    from sespy_app.modules._propagation_view import propagation_csv
+
+    isa = data_structure.load_sample(SAMPLE)
+    r = REAL_SIGNED(isa, "D001")
+    s = _dyn.propagation_sensitivity(isa, "D001", n_runs=20)
+    text = propagation_csv(r, s)
+    assert "reached_share" in text and "# n_runs,20" in text
+    assert len([ln for ln in text.splitlines() if not ln.startswith("#")]) == 1 + len(r["rows"])
+
+
+def test_zero_decay_renders_dashes_and_grey_chart():
+    # decay=0: every share is None (Review Focus 1): "—", never NaN or a crash.
+    with test_server(Harness().server, timeout_secs=90) as ts:
+        iv = _start(ts)
+        iv.set_inputs(prop_decay=0.0)
+        _run_to_table(ts, iv)
+        html = _summary(iv)
+        chart = iv.get_output("prop_chart")
+        assert ts.is_ok, ts.error
+    assert "—" in html and "nan" not in html.lower()
+    assert chart.status == "ok"
+
+
+def test_mounts_in_mosaic_form_with_no_inputs():
+    # As tests/test_mosaicses_contract.py mounts it (empty project, the
+    # translator keyword), with no inputs set: every propagation output renders.
+    from sespy.data_structure import IsaData, Project, ProjectMetadata
+
+    def server(input, output, session):
+        mod.analysis_intervention_server(
+            "intervention",
+            project_data=reactive.value(Project(ProjectMetadata(name="m"), IsaData())),
+            event_bus=create_event_bus(), translator=app_i18n.Translator(
+                translations=i18n.load_translations(TRANSLATIONS)))
+
+    with test_server(server, timeout_secs=90) as ts:
+        iv = ts.make_scope("intervention")
+        # The first flush can return before every output has rendered (the
+        # old module behaves the same); pump until it settles.
+        _pump(ts, 3.0)
+        for out_id in ("prop_summary", "prop_controls", "prop_chart",
+                       "prop_preset_note", "prop_csv", "bbn_summary"):
+            out = iv.get_output(out_id)
+            assert out.status == "ok", (out_id, out.status, out.error)
