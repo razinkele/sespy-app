@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+from typing import Any
 
 from pyvis.network import Network
 from pyvis.shiny import output_pyvis_network, render_pyvis_network
@@ -26,19 +28,61 @@ from sespy.constants import (
     ELEMENT_SHAPES,
 )
 from sespy.data_structure import IsaData, Project
-from sespy.input_utils import safe_int
+from sespy.input_utils import safe_float, safe_int
 from shiny import Inputs, Outputs, Session, module, reactive, render, ui
 from shiny.types import SilentException
 
 from sespy_app.event_bus import EventBus
 from sespy_app.i18n import Translator, t
+from sespy_app.modules._propagation_view import (
+    PRESETS,
+    UNCERTAINTY_MAX_TOKENS,
+    join_uncertainty,
+    propagation_csv,
+    propagation_rows,
+    summary_lines,
+    uncertainty_lines,
+)
 
-#: Sentinel for "task in flight" (BBN and token diffusion). pgmpy 1.1 imports
-#: torch when installed: measured 35–65 s on the FIRST import per server
-#: process; token diffusion's first call imports scipy.stats (~7 s). Both run
-#: off the event loop (extended task + thread), never at module level
+#: Sentinel for "task in flight" (BBN, signed propagation and its
+#: uncertainty run). pgmpy 1.1 imports torch when installed: measured 35–65 s
+#: on the FIRST import per server process; the propagation runs take seconds
+#: (Report preset, 200 perturbed versions). All run off the event loop
+#: (extended task + thread), never at module level
 #: (tests/test_no_deprecations.py imports every module cold).
 _COMPUTING = object()
+
+#: Signed propagation: fixed arguments, not client-settable (as the path
+#: robustness check in analysis_metrics). The fixed walk seed makes two
+#: sources differ by structure rather than by chance.
+_PROP_SEED = 0
+_UNC_N_RUNS = 200
+_UNC_BASE = 0.5
+_UNC_SEED = 0
+
+#: Sign colours, shared by the table's Sign cell and the chart.
+_SIGN_COLOURS = {"+": "#2e7d32", "-": "#c62828", "~": "#757575"}
+
+
+def _walk_matches_preset(preset: str, walk: dict) -> bool:
+    """True when the Advanced controls hold the chosen preset's values."""
+    p = PRESETS.get(preset)
+    if p is None:
+        return False
+    return (int(walk["n_steps"]) == p["n_steps"]
+            and math.isclose(walk["decay"], p["decay"], abs_tol=1e-9)
+            and math.isclose(walk["stop_prob"], p["stop_prob"], abs_tol=1e-9)
+            and walk["transition"] == p["transition"])
+
+
+def _empty_propagation(source: str, n_tokens: int, walk: dict) -> dict:
+    """The library's empty shape (nothing moved), for a source the ablation
+    removed: the panel then reads "nothing is reached" instead of waiting."""
+    return {"rows": [], "source": source, "n_tokens": n_tokens,
+            "seed": _PROP_SEED, "n_reached": 0, "n_default_strength": 0,
+            "n_batches": 0, **walk,
+            "mass": {"decayed": 0.0, "stopped": 0.0, "absorbed": 0.0,
+                     "in_transit": 0.0}}
 
 
 def _selected_ids(read) -> list[str]:
@@ -171,15 +215,38 @@ def analysis_intervention_ui() -> ui.Tag:
                     class_="btn btn-sm btn-outline-secondary",
                 ),
                 ui.tags.hr(),
-                ui.h5(t("diffusion.title")),
-                ui.output_ui("diffusion_controls"),
-                ui.input_slider("n_steps", t("diffusion.steps"),
-                                min=3, max=30, value=10, step=1),
-                ui.input_slider("n_tokens", t("diffusion.tokens"),
-                                min=100, max=5000, value=1000, step=100),
+                ui.h5(t("propagation.title")),
+                ui.output_ui("prop_controls"),
+                ui.input_radio_buttons(
+                    "prop_preset", t("propagation.preset"),
+                    {k: t(f"propagation.preset_{k}") for k in PRESETS},
+                    selected="interactive",
+                ),
+                # Outside the collapsed accordion: a hidden output is suspended.
+                ui.output_ui("prop_preset_note"),
+                ui.accordion(
+                    ui.accordion_panel(
+                        t("propagation.advanced"),
+                        ui.input_slider("prop_steps", t("propagation.steps"),
+                                        min=2, max=20, value=8, step=1),
+                        ui.input_slider("prop_decay", t("propagation.decay"),
+                                        min=0, max=1, value=0.8, step=0.05),
+                        ui.input_slider("prop_stop", t("propagation.stop"),
+                                        min=0, max=0.5, value=0.15, step=0.05),
+                        ui.input_radio_buttons(
+                            "prop_transition", t("propagation.transition"),
+                            {"weighted": t("propagation.transition_weighted"),
+                             "equal": t("propagation.transition_equal")},
+                            selected="weighted",
+                        ),
+                        value="prop_advanced",
+                    ),
+                    id="prop_advanced_acc",
+                    open=False,
+                ),
                 ui.input_action_button(
-                    "run_diffusion", t("diffusion.run"),
-                    class_="btn btn-sm btn-outline-primary",
+                    "prop_run", t("propagation.run"),
+                    class_="btn btn-sm btn-outline-primary mt-2",
                 ),
                 ui.tags.hr(),
                 ui.h5(t("bbn.title")),
@@ -211,9 +278,9 @@ def analysis_intervention_ui() -> ui.Tag:
                     show_status=False,
                 ),
                 ui.tags.hr(),
-                ui.h4(t("diffusion.title")),
-                ui.output_ui("diffusion_summary"),
-                ui.output_plot("diffusion_chart", height="260px"),
+                ui.h4(t("propagation.title")),
+                ui.output_ui("prop_summary"),
+                ui.output_plot("prop_chart", height="260px"),
                 ui.tags.hr(),
                 ui.h4(t("bbn.title")),
                 ui.output_ui("bbn_summary"),
@@ -316,29 +383,95 @@ def analysis_intervention_server(
 
     @reactive.calc
     def diffusion_isa():
-        """The model the diffusion runs on: the elements picked for removal
-        are taken out, so the chart answers "what spreads from here if those
-        were gone" (it ran on the full model, so removing an element changed
-        nothing; MosaicSES tester report, 23 Oct 2026)."""
+        """The model the signed propagation runs on (the name predates it):
+        the elements picked for removal are taken out, so the table answers
+        "what spreads from here if those were gone" (the old diffusion ran on
+        the full model, so removing an element changed nothing; MosaicSES
+        tester report, 23 Oct 2026)."""
         event_bus.isa_change.get()
         isa = project_data.get().isa_data
         ids = chosen_ids()
         return net_analysis.remove_nodes(isa, ids) if ids else isa
 
-    _diffusion_result = reactive.value(None)   # None | _COMPUTING | result dict
-    _diffusion_gen = [0]                       # plain cell, NOT reactive (as _bbn_gen)
+    # Signed propagation state. Each run has a generation cell (plain list,
+    # NOT reactive, as _bbn_gen) read by its task before it starts a thread
+    # and by its observer, so a result made stale by a later change is
+    # dropped. Uncertainty belongs to the run it was computed for: clearing
+    # the run clears it.
+    _prop_result: reactive.Value[Any] = reactive.value(None)  # None | _COMPUTING | result | {"error"}
+    # The arguments of the run behind _prop_result; the uncertainty run and
+    # the computing line use these, never the current controls.
+    _prop_args: reactive.Value[dict | None] = reactive.value(None)
+    _prop_gen = [0]
+    _unc_state: reactive.Value[Any] = reactive.value(None)    # None | _COMPUTING | result | {"error"}
+    _unc_gen = [0]
+
+    def _clear_unc() -> None:
+        _unc_gen[0] += 1           # any in-flight or queued run is now stale
+        _unc_state.set(None)
+
+    def _clear_prop() -> None:
+        _prop_gen[0] += 1
+        _prop_result.set(None)
+        _prop_args.set(None)
+        _clear_unc()
+
+    def _read(read, default=None):
+        try:
+            v = read()
+        except Exception:          # noqa: BLE001 — input not registered yet
+            return default
+        return default if v is None else v
+
+    def _walk_settings() -> dict:
+        # The Advanced controls, never PRESETS: an edit there takes effect.
+        transition = _read(input.prop_transition, "weighted")
+        return {
+            "n_steps": safe_int(_read(input.prop_steps, 8), 8),
+            "decay": safe_float(_read(input.prop_decay, 0.8), 0.8),
+            "stop_prob": safe_float(_read(input.prop_stop, 0.15), 0.15),
+            "transition": transition if transition in ("weighted", "equal") else "weighted",
+        }
+
+    def _preset() -> str:
+        p = _read(input.prop_preset, "interactive")
+        return p if p in PRESETS else "interactive"
+
+    def _signed_propagation(isa, src, kw):
+        """Worker-thread body. Looks the library function up at call time so
+        tests can patch it."""
+        return dyn.signed_propagation(isa, src, **kw)
+
+    def _propagation_sensitivity(isa, src, kw):
+        return dyn.propagation_sensitivity(isa, src, **kw)
 
     @reactive.extended_task
-    async def _diffusion_task(isa, src, n_steps, n_tokens, gen):
-        # Off the flush: the first token_diffusion call per server process
-        # lazily imports scipy.stats (~7 s cold), which froze the session.
-        return (gen, await asyncio.to_thread(dyn.token_diffusion, isa, src,
-                                             n_steps=n_steps, n_tokens=n_tokens,
-                                             seed=0))
+    async def _prop_task(isa, src, kw, gen):
+        # Same contract as the path robustness check (analysis_metrics):
+        # queued invocations run serially, and one made stale before it
+        # starts must not start a thread (cancel() stops the asyncio task,
+        # not the to_thread worker). Exceptions travel with their generation.
+        if gen != _prop_gen[0]:
+            return (gen, None)
+        try:
+            result = await asyncio.to_thread(_signed_propagation, isa, src, kw)
+        except Exception as exc:        # noqa: BLE001 — reported by _prop_observe
+            return (gen, exc)
+        return (gen, result)
+
+    @reactive.extended_task
+    async def _unc_task(isa, src, kw, gen):
+        if gen != _unc_gen[0]:
+            return (gen, None)
+        try:
+            result = await asyncio.to_thread(_propagation_sensitivity, isa, src, kw)
+        except Exception as exc:        # noqa: BLE001 — reported by _unc_observe
+            return (gen, exc)
+        return (gen, result)
 
     @output
     @render.ui
-    def diffusion_controls():
+    def prop_controls():
         els = diffusion_isa().elements
         if not els:
             return ui.div()
@@ -347,138 +480,230 @@ def analysis_intervention_server(
         # source doesn't itself re-render this block), falling back when
         # the model no longer has that element.
         with reactive.isolate():
-            try:
-                current = input.diffusion_source()
-            except Exception:
-                current = None
+            current = _read(input.prop_source)
         return ui.input_select(
-            "diffusion_source", t("diffusion.source"), choices,
+            "prop_source", t("propagation.source"), choices,
             selected=current if current in choices else els[0].id,
         )
 
     @reactive.effect
-    def _reset_diffusion():
-        event_bus.isa_change.get()
-        _diffusion_gen[0] += 1     # an in-flight run for the old model is now stale
-        _diffusion_result.set(None)
-
-    @reactive.effect
-    def _invalidate_diffusion():
-        # Changing the source or the sliders invalidates a previous run —
-        # a table computed for another intervention point must never be
-        # read as the current one's.
-        chosen_ids()               # a different removal is a different model
-        for read in (input.diffusion_source, input.n_steps, input.n_tokens):
-            try:
-                read()
-            except Exception:
-                pass
-        _diffusion_gen[0] += 1     # an in-flight run for the old inputs is now stale
-        _diffusion_result.set(None)
-
-    @reactive.effect
-    @reactive.event(input.run_diffusion, ignore_init=True)
-    def _run_diffusion():
-        try:
-            src = input.diffusion_source()
-        except Exception:
-            src = None
-        if not src:
+    @reactive.event(input.prop_preset, ignore_init=True)
+    def _apply_preset():
+        p = PRESETS.get(input.prop_preset())
+        if p is None:
             return
-        _diffusion_gen[0] += 1
-        _diffusion_result.set(_COMPUTING)
-        # Fixed seed (in the task): two intervention points then differ by
-        # structure rather than by chance, which is the point of comparing them.
-        with reactive.isolate():
-            isa = diffusion_isa()
-        if src not in {el.id for el in isa.elements}:
-            return                 # the source itself was removed
-        _diffusion_task(isa, src,
-                        safe_int(input.n_steps(), 10),
-                        safe_int(input.n_tokens(), 1000),
-                        _diffusion_gen[0])
-
-    @reactive.effect
-    def _diffusion_observe():
-        try:
-            gen, r = _diffusion_task.result()
-        except SilentException:
-            raise
-        except Exception:                       # noqa: BLE001 — real task error: clear, don't crash
-            logging.getLogger(__name__).exception("intervention diffusion task failed")
-            _diffusion_result.set(None)
-            return
-        if gen != _diffusion_gen[0]:
-            return
-        _diffusion_result.set(r)
+        ui.update_slider("prop_steps", value=p["n_steps"])
+        ui.update_slider("prop_decay", value=p["decay"])
+        ui.update_slider("prop_stop", value=p["stop_prob"])
+        ui.update_radio_buttons("prop_transition", selected=p["transition"])
 
     @output
     @render.ui
-    def diffusion_summary():
+    def prop_preset_note():
+        # "Custom" once the Advanced controls no longer hold the chosen
+        # preset's values; the preset itself stays as chosen (its token
+        # count still applies).
+        if _walk_matches_preset(_preset(), _walk_settings()):
+            return None
+        return ui.p(f"{t('propagation.preset')}: {t('propagation.preset_custom')}",
+                    class_="text-muted", style="font-size: 0.8rem; margin-top: -0.5rem;")
+
+    # Invalidators outrank the run effects (priority 0): when a debounced
+    # setting and a Run click land in one flush, the invalidation runs first
+    # and the click then starts from the settled inputs.
+    @reactive.effect(priority=10)
+    def _reset_propagation():
+        event_bus.isa_change.get()
+        _clear_prop()              # an in-flight run for the old model is now stale
+
+    @reactive.effect(priority=10)
+    def _invalidate_propagation():
+        # Changing the removal, the source or a setting invalidates a
+        # previous run and its uncertainty: a table computed for another
+        # intervention point must never be read as the current one's.
+        chosen_ids()               # a different removal is a different model
+        for read in (input.prop_source, input.prop_preset, input.prop_steps,
+                     input.prop_decay, input.prop_stop, input.prop_transition):
+            _read(read)
+        _clear_prop()
+
+    @reactive.effect
+    @reactive.event(input.prop_run, ignore_init=True)
+    def _run_propagation():
+        _clear_prop()              # first: a click makes every earlier run stale
+        gen = _prop_gen[0]
+        src = _read(input.prop_source)
+        if not src:
+            return
+        walk = _walk_settings()
+        n_tokens = PRESETS[_preset()]["n_tokens"]
+        _prop_args.set({"source": src, "n_tokens": n_tokens, **walk})
+        isa = diffusion_isa()
+        if src not in {el.id for el in isa.elements}:
+            # The source itself was removed: nothing can spread from it.
+            _prop_result.set(_empty_propagation(src, n_tokens, walk))
+            return
+        _prop_result.set(_COMPUTING)
+        _prop_task(isa, src, {**walk, "n_tokens": n_tokens, "seed": _PROP_SEED}, gen)
+
+    @reactive.effect
+    def _prop_observe():
+        # SilentException (not yet run / running) propagates as usual; the
+        # task returns every Exception with its generation.
+        gen, result = _prop_task.result()
+        if gen != _prop_gen[0]:
+            return
+        if isinstance(result, BaseException):
+            logging.getLogger(__name__).error(
+                "intervention propagation run failed", exc_info=result)
+            _prop_result.set({"error": str(result) or type(result).__name__})
+            return
+        _prop_result.set(result)
+
+    @reactive.effect
+    @reactive.event(input.prop_unc_run, ignore_init=True)
+    def _run_uncertainty():
+        _clear_unc()               # first, before any early return
+        gen = _unc_gen[0]
+        r, args = _prop_result.get(), _prop_args.get()
+        if (r is _COMPUTING or not isinstance(r, dict) or "error" in r
+                or not r["rows"] or args is None):
+            return
+        kw = {
+            "n_runs": _UNC_N_RUNS, "base": _UNC_BASE, "seed": _UNC_SEED,
+            "n_steps": args["n_steps"], "decay": args["decay"],
+            "stop_prob": args["stop_prob"], "transition": args["transition"],
+            # The Report preset's token count applies to the table only.
+            "n_tokens": min(args["n_tokens"], UNCERTAINTY_MAX_TOKENS),
+        }
+        _unc_state.set(_COMPUTING)
+        _unc_task(diffusion_isa(), args["source"], kw, gen)
+
+    @reactive.effect
+    def _unc_observe():
+        gen, result = _unc_task.result()
+        if gen != _unc_gen[0]:
+            return
+        if isinstance(result, BaseException):
+            logging.getLogger(__name__).error(
+                "intervention propagation uncertainty failed", exc_info=result)
+            _unc_state.set({"error": str(result) or type(result).__name__})
+            return
+        _unc_state.set(result)
+
+    def _sens_result():
+        """The uncertainty result when one is shown, else None."""
+        s = _unc_state.get()
+        if s is None or s is _COMPUTING or "error" in s:
+            return None
+        return s
+
+    @output
+    @render.ui
+    def prop_summary():
         isa = diffusion_isa()
         if len(isa.elements) < 2:
             return ui.p(t("metrics.gov_gap_none"), class_="text-muted")
-        r = _diffusion_result.get()
+        r = _prop_result.get()
+        small = "font-size: 0.85rem;"
         if r is None:
-            return ui.p(t("diffusion.hint"), class_="text-muted",
-                        style="font-size: 0.85rem;")
-        if r is _COMPUTING:
-            return ui.p(t("diffusion.computing"), class_="text-muted",
-                        style="font-size: 0.85rem;")
+            return ui.p(t("propagation.hint"), class_="text-muted", style=small)
+        if r is _COMPUTING:        # must precede `"error" in r`: `in` on object() raises
+            args = _prop_args.get() or {}
+            return ui.p(t("propagation.computing", n=args.get("n_tokens", "")),
+                        class_="text-muted", style=small)
+        if "error" in r:
+            return ui.div(t("propagation.error", error=r["error"]),
+                          class_="alert alert-danger")
         if not r["rows"]:
-            return ui.p(t("diffusion.none"), class_="text-muted")
-        header = ui.tags.tr(
-            ui.tags.th("rank"), ui.tags.th(""), ui.tags.th("arrivals"),
-            ui.tags.th("net sign"), ui.tags.th("first step"),
-        )
-        body = [
-            ui.tags.tr(
-                ui.tags.td(str(row["rank"])),
-                ui.tags.td(f"{row['id']} · {row['label']}"),
-                ui.tags.td(f"{row['tokens_received']} ±{row['margin']}"),
-                ui.tags.td(ui.tags.strong(row["net_sign"])),
-                ui.tags.td(str(row["first_arrival_step"])),
-            )
-            for row in r["rows"]
-        ]
-        return ui.div(
-            ui.p(ui.tags.strong(t(
-                "diffusion.summary", reached=r["n_reached"],
-                total=len(isa.elements), tokens=r["n_tokens"],
-                steps=r["n_steps"]))),
+            return ui.p(t("propagation.none"), class_="text-muted")
+
+        s = _unc_state.get()
+        sens = _sens_result()
+        joined = join_uncertainty(r, sens, t) if sens is not None else None
+        cols = ["col_element", "col_reach", "col_first", "col_pos", "col_neg",
+                "col_net", "col_sign"]
+        if joined is not None:
+            cols += ["col_reached", "col_holds"]
+        header = ui.tags.tr(*(ui.tags.th(t(f"propagation.{c}")) for c in cols))
+        body = []
+        for row in propagation_rows(r, t):
+            cells = [
+                ui.tags.td(row["element"]),
+                ui.tags.td(row["reach"]),
+                ui.tags.td(row["first"]),
+                ui.tags.td(row["pos"]),
+                ui.tags.td(row["neg"]),
+                ui.tags.td(row["net"]),
+                ui.tags.td(ui.tags.strong(row["sign"]),
+                           style=f"color: {_SIGN_COLOURS.get(row['sign'], _SIGN_COLOURS['~'])};"),
+            ]
+            if joined is not None:
+                reached, holds = joined[row["id"]]
+                cells += [ui.tags.td(reached), ui.tags.td(holds)]
+            body.append(ui.tags.tr(*cells))
+
+        lines = summary_lines(r, t)
+        parts = [
+            ui.p(ui.tags.strong(lines[0])),
+            *(ui.p(line, class_="mb-1", style=small) for line in lines[1:]),
             ui.tags.table(ui.tags.thead(header), ui.tags.tbody(*body),
                           class_="table table-sm"),
-            ui.p(t("diffusion.caption"), class_="text-muted",
-                 style="font-size: 0.85rem;"),
-        )
+            ui.p(t("propagation.caption"), class_="text-muted", style=small),
+        ]
+        if sens is not None:
+            parts += [ui.p(line, class_="text-muted", style=small)
+                      for line in uncertainty_lines(sens, r["n_tokens"], t)]
+        elif s is _COMPUTING:
+            parts.append(ui.p(t("propagation.unc_computing", n=_UNC_N_RUNS),
+                              class_="text-muted", style=small))
+        elif isinstance(s, dict) and "error" in s:
+            # No dedicated key (the library is released): the run error text.
+            parts.append(ui.div(t("propagation.error", error=s["error"]),
+                                class_="alert alert-danger"))
+        parts.append(ui.div(
+            ui.download_button("prop_csv", t("propagation.download"),
+                               class_="btn-sm btn-outline-secondary"),
+            ui.input_action_button("prop_unc_run", t("propagation.unc_run"),
+                                   class_="btn-sm btn-outline-primary ms-2"),
+        ))
+        return ui.div(*parts)
+
+    @render.download_button(filename="propagation.csv")
+    def prop_csv():
+        r = _prop_result.get()
+        if r is _COMPUTING or not isinstance(r, dict) or "error" in r:
+            r = {"rows": [], "source": ""}
+        yield propagation_csv(r, _sens_result())
 
     @output
     @render.plot
-    def diffusion_chart():
+    def prop_chart():
         import matplotlib.pyplot as plt
 
-        r = _diffusion_result.get()
-        # None and _COMPUTING both draw the empty (idle) figure.
-        rows = r.get("rows", [])[:12] if isinstance(r, dict) else []
+        r = _prop_result.get()
+        # None, _COMPUTING and an error all draw the empty (idle) figure.
+        rows = (r.get("rows", [])[:12]
+                if isinstance(r, dict) and r is not _COMPUTING else [])
         fig, ax = plt.subplots(figsize=(8, 2.6))
         if rows:
-            colours = {"+": "#2e7d32", "-": "#c62828", "~": "#757575"}
-            # The table already carries the 95% margin; without it here the
-            # chart implies a precision the Monte-Carlo sample does not have
-            # (issue #20). A deterministic or single-batch run has margin 0
-            # throughout, where caps would be noise rather than information.
-            margins = [row["margin"] for row in rows]
-            ax.bar(
-                range(len(rows)),
-                [row["tokens_received"] for row in rows],
-                color=[colours[row["net_sign"]] for row in rows],
-                yerr=margins if any(margins) else None,
-                capsize=3, ecolor="#333333",
-            )
-            ax.set_xticks(range(len(rows)))
+            x = list(range(len(rows)))
+            reach = [row["reach_probability"] for row in rows]
+            pos_share = [row.get("positive_share") for row in rows]
+            neg_share = [row.get("negative_share") for row in rows]
+            # Reach split into its positive and negative parts by the mass
+            # shares; a row with no mass (shares None) is one grey bar.
+            pos = [rc * p if p is not None else 0.0 for rc, p in zip(reach, pos_share)]
+            neg = [rc * n if n is not None else 0.0 for rc, n in zip(reach, neg_share)]
+            grey = [rc if p is None else 0.0 for rc, p in zip(reach, pos_share)]
+            ax.bar(x, pos, color=_SIGN_COLOURS["+"])
+            ax.bar(x, neg, bottom=pos, color=_SIGN_COLOURS["-"])
+            if any(grey):
+                ax.bar(x, grey, color=_SIGN_COLOURS["~"])
+            ax.set_xticks(x)
             ax.set_xticklabels([row["label"] for row in rows],
                                rotation=30, ha="right", fontsize=8)
-            ax.set_ylabel("arrivals")
+            ax.set_ylabel("reach")
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
         fig.tight_layout()
