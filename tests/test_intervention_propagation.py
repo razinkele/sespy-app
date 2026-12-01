@@ -171,7 +171,7 @@ class _Spy:
         self.calls.append((source, kw))
         self.isas.append({e.id for e in isa.elements})
         if self.gate is not None:
-            self.gate.wait(timeout=10)
+            self.gate.wait(timeout=60)  # generous: slow CI must not release a "blocked" worker early
         try:
             return self.impl(isa, source, **kw)
         finally:
