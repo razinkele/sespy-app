@@ -327,17 +327,18 @@ class Shooter:
             " const n = s && s.nodes && s.nodes.get('P001'); return !!n && n.opacity < 1; }"))
         if not ok:
             self.warn("intervention: ablated node P001 not greyed out in the network")
-        # Token diffusion: choose a source, run
-        if not await self.poll_sel("#intervention-diffusion_source"):
-            self.warn("intervention: diffusion source select missing; run skipped")
+        # Signed propagation: choose a source, run (P001 stays removed)
+        if not await self.poll_sel("#intervention-prop_source"):
+            self.warn("intervention: propagation source select missing; run skipped")
             return
-        await self.page.select_option("#intervention-diffusion_source", "D001")
-        await self.page.click("#intervention-run_diffusion")
-        if not await self.poll_text("#intervention-diffusion_summary",
-                                    lambda t: "elements reached" in t, n=60):
-            self.warn("intervention: token simulation result did not render")
+        await self.page.select_option("#intervention-prop_source", "D001")
+        await self.page.click("#intervention-prop_run")
+        # 60 s, as in the intervention e2e: on a cold server the first run
+        # also imports scipy.stats, and 30 s timed out once on DELL.
+        if not await self.poll_sel("#intervention-prop_summary table tbody tr", n=120):
+            self.warn("intervention: propagation result did not render")
         else:
-            await self.poll_sel("#intervention-diffusion_chart img")
+            await self.poll_sel("#intervention-prop_chart img")
 
     async def gate_intervention_bbn(self) -> None:
         """Forward query D001 -> GB01 with MPF1 low, so the evidence line and

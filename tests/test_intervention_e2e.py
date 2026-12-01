@@ -2,7 +2,6 @@
 table updates and network re-renders with greyed-out node."""
 import asyncio
 
-from playwright.async_api import TimeoutError as PlaywrightTimeout
 from playwright.async_api import async_playwright
 
 
@@ -74,8 +73,42 @@ async def main():
 
         await page.screenshot(path="tests/screenshots/intervention.png")
 
-        # The diffusion leaves out removed elements, so clear the removal
-        # before the full-model goldens below.
+        # --- Signed propagation (design 2026-11-22), seed 0 ---
+        # The table is rebuilt on every run and cleared by any change, so each
+        # wait below first sees the idle hint (no table), then the new rows:
+        # a table left from the previous run can never satisfy a wait.
+        prop_rows = "#intervention-prop_summary table tbody tr"
+        no_table = (
+            "() => { const s = document.getElementById('intervention-prop_summary');"
+            " return !!s && !s.querySelector('table')"
+            " && (s.innerText || '').includes('Not simulated'); }")
+
+        async def prop_labels() -> list[str]:
+            return await page.evaluate(
+                "() => Array.from(document.querySelectorAll("
+                "'#intervention-prop_summary table tbody tr td:first-child'))"
+                ".map(td => td.innerText.trim())")
+
+        async def prop_headers() -> list[str]:
+            return await page.evaluate(
+                "() => Array.from(document.querySelectorAll("
+                "'#intervention-prop_summary table thead th'))"
+                ".map(th => th.innerText.trim())")
+
+        # Ablation first (P001 is still removed from the block above): the
+        # propagation runs on the model without it, so its label never shows.
+        await page.wait_for_selector("#intervention-prop_source", timeout=30000)
+        await page.wait_for_function(no_table, timeout=30000)
+        await page.select_option("#intervention-prop_source", "D001")
+        await page.click("#intervention-prop_run")
+        # The first run per server process imports scipy.stats lazily.
+        await page.wait_for_selector(prop_rows, timeout=60000)
+        ablated_labels = await prop_labels()
+        assert ablated_labels, "propagation table rendered no rows with P001 removed"
+        assert not any("Anchor damage" in s for s in ablated_labels), (
+            f"removed P001 (Anchor damage) is in the propagation table: {ablated_labels!r}")
+
+        # Clearing the removal must clear the run, as any change does.
         await page.evaluate(
             "() => Shiny.setInputValue('intervention-ablate', [], "
             "{priority: 'event'})"
@@ -87,100 +120,53 @@ async def main():
             " return !!n && (n.opacity == null || n.opacity >= 1); }",
             timeout=30000,
         )
+        await page.wait_for_function(no_table, timeout=30000)
 
-        # --- Intervention simulation (token diffusion), fixed seed 0 ---
-        await page.wait_for_selector("#intervention-diffusion_summary", timeout=15000)
-        hint = (await page.inner_text("#intervention-diffusion_summary")).strip()
-        assert "not simulated" in hint, f"expected idle hint, got: {hint!r}"
-        # output_plot renders on a later flush than the summary (it needs the
-        # client size), so wait for the idle figure before fingerprinting it.
-        # diffusion_chart returns a fig unconditionally, so the idle state is
-        # ALSO an <img>; only a changed src proves the run re-rendered it.
-        await page.wait_for_selector("#intervention-diffusion_chart img", timeout=30000)
-        idle_chart = await page.evaluate(
-            "() => { const i = document.querySelector('#intervention-diffusion_chart img');"
-            " return i ? i.src.length + ':' + i.src.slice(-64) : ''; }")
-        assert idle_chart, "idle diffusion chart img had no src to fingerprint"
-        await page.select_option("#intervention-diffusion_source", "D001")
-        await page.click("#intervention-run_diffusion")
-        # The FIRST token_diffusion call per server process lazily imports
-        # scipy.stats (dynamics.py): ~7 s cold on an idle machine, well past
-        # the old 15 s poll under full-suite load. Attempt 1 then read the idle
-        # hint and only the warm retry passed. Wait on the result, not a count.
-        try:
-            await page.wait_for_function(
-                "() => (document.getElementById('intervention-diffusion_summary')?.innerText || '')"
-                ".includes('elements reached')", timeout=90000)
-        except PlaywrightTimeout:
-            pass  # fall through: the assert below reports what was rendered
-        diff_text = (await page.inner_text("#intervention-diffusion_summary")).strip()
-        # Sample golden at seed 0: D001 reaches 7 of 17 elements; the top
-        # row is P001 with 2000 tokens.
-        assert "7 of 17 elements reached by 1000 tokens in 10 steps" in diff_text, \
-            f"expected summary, got: {diff_text!r}"
-        assert "Anchor damage" in diff_text and "2000" in diff_text, \
-            f"expected top row, got: {diff_text!r}"
-        # Sampling error is now visible: GB01 and A001 differ by 2 arrivals
-        # with a +/-32 margin, so they must share a rank rather than being
-        # ranked 3 and 4 (issue #19).
-        assert "±32" in diff_text, f"expected a 95% margin column, got: {diff_text!r}"
-        assert "1501 ±32" in diff_text and "1499 ±32" in diff_text, \
-            f"expected margins on the near-tied pair, got: {diff_text!r}"
-        assert "rank" in diff_text, f"expected a rank column, got: {diff_text!r}"
-        # The bar chart must render a NEW <img> once results exist: the idle
-        # figure is also an <img>, so only a CHANGED src proves the
-        # result-driven re-render happened.
-        chart_ok = False
-        for _ in range(40):
-            chart_ok = await page.evaluate(
-                "(idle) => { const i = document.querySelector('#intervention-diffusion_chart img');"
-                " return !!i && (i.src.length + ':' + i.src.slice(-64)) !== idle; }", idle_chart)
-            if chart_ok:
-                break
-            await page.wait_for_timeout(250)
-        assert chart_ok, "diffusion chart did not re-render for the run (src unchanged from idle)"
-        # Changing the source must invalidate the previous run (no stale
-        # table) and a re-run must reflect the NEW source: P002 reaches 13
-        # of 17 elements at seed 0, vs D001's 7.
-        await page.select_option("#intervention-diffusion_source", "P002")
-        for _ in range(20):
-            await page.wait_for_timeout(500)
-            if "not simulated" in (await page.inner_text("#intervention-diffusion_summary")):
-                break
-        stale = (await page.inner_text("#intervention-diffusion_summary")).strip()
-        assert "not simulated" in stale, f"stale result survived a source change: {stale!r}"
-        await page.click("#intervention-run_diffusion")
-        for _ in range(30):
-            await page.wait_for_timeout(500)
-            diff_text = (await page.inner_text("#intervention-diffusion_summary")).strip()
-            if "elements reached" in diff_text:
-                break
-        assert "13 of 17 elements reached by 1000 tokens in 10 steps" in diff_text, \
-            f"expected P002 summary, got: {diff_text!r}"
-        # Removing an element takes it out of the diffusion (MosaicSES tester
-        # report, 23 Oct 2026): the previous run is cleared, and a re-run
-        # from D001 counts 16 elements and never reaches Anchor damage (P001).
-        await page.select_option("#intervention-diffusion_source", "D001")
-        await page.evaluate(
-            "() => Shiny.setInputValue('intervention-ablate', ['P001'], "
-            "{priority: 'event'})"
-        )
-        await page.wait_for_function(
-            "() => (document.getElementById('intervention-diffusion_summary')?.innerText || '')"
-            ".includes('not simulated')", timeout=30000)
-        await page.click("#intervention-run_diffusion")
-        await page.wait_for_function(
-            "() => (document.getElementById('intervention-diffusion_summary')?.innerText || '')"
-            ".includes('elements reached')", timeout=60000)
-        reduced = (await page.inner_text("#intervention-diffusion_summary")).strip()
-        assert "of 16 elements reached" in reduced and "Anchor damage" not in reduced, (
-            f"expected the run without P001, got: {reduced!r}")
-        await page.evaluate(
-            "() => Shiny.setInputValue('intervention-ablate', [], "
-            "{priority: 'event'})"
-        )
+        # Full model: D001 reaches P001 again, which shows the ablation check
+        # above tested something.
+        await page.select_option("#intervention-prop_source", "D001")
+        await page.click("#intervention-prop_run")
+        await page.wait_for_selector(prop_rows, timeout=60000)
+        headers = await prop_headers()
+        assert "Reach" in headers and "Sign" in headers, f"unexpected headers: {headers!r}"
+        assert "Reached in % of variants" not in headers, \
+            f"uncertainty columns shown before the uncertainty run: {headers!r}"
+        full_labels = await prop_labels()
+        assert any("Anchor damage" in s for s in full_labels), (
+            f"expected P001 (Anchor damage) reached in the full model: {full_labels!r}")
+        n_full = len(full_labels)
 
-        print(f"intervention simulation: OK ({diff_text[:90]!r})")
+        # Uncertainty: 200 perturbed versions in a background task.
+        await page.click("#intervention-prop_unc_run")
+        await page.wait_for_function(
+            "() => Array.from(document.querySelectorAll("
+            "'#intervention-prop_summary table thead th'))"
+            ".some(th => th.innerText.trim() === 'Reached in % of variants')",
+            timeout=120000)
+        headers = await prop_headers()
+        assert "Sign holds in %" in headers, f"expected both uncertainty columns: {headers!r}"
+        assert len(await prop_labels()) == n_full, "uncertainty run changed the table rows"
+
+        # CSV: visible, and it carries the uncertainty columns once computed.
+        await page.wait_for_selector("#intervention-prop_csv", state="visible", timeout=30000)
+        await page.wait_for_function(
+            "() => { const a = document.getElementById('intervention-prop_csv');"
+            " return !!(a && !a.classList.contains('disabled')"
+            " && a.getAttribute('href')); }",
+            timeout=30000,
+        )
+        async with page.expect_download(timeout=30000) as dl_info:
+            await page.click("#intervention-prop_csv")
+        download = await dl_info.value
+        with open(await download.path(), encoding="utf-8", newline="") as fh:
+            csv_text = fh.read()
+        assert "# source,D001" in csv_text and "reached_share" in csv_text, \
+            f"unexpected propagation CSV: {csv_text[:300]!r}"
+        n_errors = await page.evaluate(
+            "() => document.querySelectorAll('#intervention-prop_summary .alert-danger').length")
+        assert n_errors == 0, "propagation summary shows an error"
+
+        print(f"intervention propagation: OK ({n_full} rows, {len(headers)} columns)")
 
         # --- Option B: path-set BBN, forward query D001 -> GB01 (2 paths, one
         # '-' hop each, so the target's P(high) must FALL) ---
