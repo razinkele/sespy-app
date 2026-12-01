@@ -73,7 +73,9 @@ def path_rows(result: dict, labels: dict[str, str]) -> list[dict]:
 def paths_csv(result: dict, labels: dict[str, str]) -> str:
     """Machine-readable export: English header, raw (unrounded) values."""
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
+    # RFC 4180 CRLF: with "\n" a bare "\r" in a field is not quoted on every
+    # Python version (3.11.0), which would split a record in a spreadsheet.
+    w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(CSV_HEADER)
     truncated = bool(result.get("truncated", False))
     for rank, row in enumerate(result.get("paths", []), start=1):

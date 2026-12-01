@@ -42,6 +42,12 @@ def _share(x) -> str:
     return _DASH if x is None else f"{x:.0%}"
 
 
+def element_text(row: dict) -> str:
+    """`id · label`, the panel's convention for naming an element: two
+    elements may share a label, so the id tells them apart."""
+    return f"{row['id']} · {row['label']}"
+
+
 def propagation_rows(result: dict, t) -> list[dict]:
     """One display dict per result row, in the result's order."""
     out = []
@@ -50,7 +56,7 @@ def propagation_rows(result: dict, t) -> list[dict]:
         net = r.get("signed_mass_mean")
         out.append({
             "id": r["id"],
-            "element": r["label"],
+            "element": element_text(r),
             "reach": f"{r['reach_probability']:.2f}",
             "first": _DASH if first is None else f"{first:g}",
             "pos": _share(r.get("positive_share")),
@@ -115,7 +121,9 @@ def propagation_csv(result: dict, sens: dict | None) -> str:
     """Machine-readable export: English header, raw (unrounded) values,
     parameters as leading `# key,value` rows."""
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
+    # RFC 4180 CRLF: with "\n" a bare "\r" in a field is not quoted on every
+    # Python version (3.11.0), which would split a record in a spreadsheet.
+    w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(["# source", _csv_safe(result["source"])])
     for key in ("n_steps", "n_tokens", "decay", "stop_prob", "transition", "seed"):
         w.writerow([f"# {key}", result.get(key)])

@@ -1,6 +1,8 @@
 """E2E for the Intervention module: select a node to ablate, verify
 table updates and network re-renders with greyed-out node."""
 import asyncio
+import csv
+import io
 
 from playwright.async_api import async_playwright
 
@@ -134,6 +136,8 @@ async def main():
         full_labels = await prop_labels()
         assert any("Anchor damage" in s for s in full_labels), (
             f"expected P001 (Anchor damage) reached in the full model: {full_labels!r}")
+        assert all(" · " in s for s in full_labels), (
+            f"Element cells should read 'id · label': {full_labels!r}")
         n_full = len(full_labels)
 
         # Uncertainty: 200 perturbed versions in a background task.
@@ -162,6 +166,10 @@ async def main():
             csv_text = fh.read()
         assert "# source,D001" in csv_text and "reached_share" in csv_text, \
             f"unexpected propagation CSV: {csv_text[:300]!r}"
+        assert csv_text.endswith("\r\n"), "propagation CSV should end records with CRLF"
+        csv_rows = list(csv.reader(io.StringIO(csv_text, newline="")))
+        assert any(r[:2] == ["P001", "Anchor damage"] for r in csv_rows), \
+            "CSV keeps separate id and label columns"
         n_errors = await page.evaluate(
             "() => document.querySelectorAll('#intervention-prop_summary .alert-danger').length")
         assert n_errors == 0, "propagation summary shows an error"

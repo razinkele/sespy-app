@@ -154,6 +154,19 @@ def test_paths_csv_neutralises_formula_text_cells():
         assert rec[9] == want, conf
 
 
+def test_paths_csv_round_trips_embedded_line_breaks():
+    row = _row(["A", "B"], "+", 0.55, ("A", "B", "medium", 3), (1, 0, 0), 1)
+    labels = {"A": "North\rBay", "B": "Two\nlines"}
+    text = paths_csv(_result([row]), labels)
+    recs = list(csv.reader(io.StringIO(text, newline="")))
+    assert len(recs) == 2
+    assert recs[1][2] == "North\rBay > Two\nlines"
+    assert '"North\rBay > Two\nlines"' in text
+    assert text.endswith("\r\n")
+    inj = paths_csv(_result([row]), {"A": "=X\rY", "B": "Beta"})
+    assert list(csv.reader(io.StringIO(inj, newline="")))[1][2] == "'=X\rY > Beta"
+
+
 def test_paths_csv_empty_result_is_header_only():
     empty = _result([], red=(0, 0))
     assert paths_csv(empty, LABELS).splitlines() == [HEADER]

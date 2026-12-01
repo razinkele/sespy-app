@@ -171,7 +171,7 @@ class _Spy:
         self.calls.append((source, kw))
         self.isas.append({e.id for e in isa.elements})
         if self.gate is not None:
-            self.gate.wait(timeout=10)
+            self.gate.wait(timeout=60)  # generous: slow CI must not release a "blocked" worker early
         try:
             return self.impl(isa, source, **kw)
         finally:
@@ -243,7 +243,7 @@ def test_run_shows_computing_then_table(gated_propagation):
     for col in ("Element", "Reach", "Median first step", "+ share",
                 "Net mass", "Sign"):
         assert f"<th>{col}</th>" in html, col
-    assert "Recreational boating" in html                    # D001 -> A001
+    assert "A001 · Recreational boating" in html             # D001 -> A001, id · label
     assert "Of the injected influence:" in html              # propagation.mass_line
     assert CAPTION in html
     assert _computing(1000) not in html
@@ -469,29 +469,38 @@ def test_uncertainty_shows_computing_then_columns(gated_uncertainty):
 
 
 def test_stale_uncertainty_dropped_when_settings_change(gated_uncertainty):
+    # Order matters: the old uncertainty worker stays blocked while a
+    # replacement Run completes, and is released only afterwards, so its
+    # result reaches `_unc_observe` when the table it was computed for is
+    # already gone. Only the generation guard keeps it out of the new table.
     gate, spy = gated_uncertainty
     with test_server(Harness().server, timeout_secs=90) as ts:
         iv = _start(ts)
         _run_to_table(ts, iv)
         iv.set_inputs(prop_unc_run=1)
         assert UNC_COMPUTING in _summary(iv)
+        deadline = time.monotonic() + 30
+        while not spy.calls and time.monotonic() < deadline:
+            ts.flush()
+            time.sleep(0.05)
+        assert spy.calls, "the uncertainty worker never started"
         iv.set_inputs(prop_decay=0.5)          # settings change mid-run
         assert HINT in _summary(iv), _summary(iv)
-        gate.set()                             # the stale run finishes
+        _run_to_table(ts, iv, n=2)             # the replacement table, worker still blocked
+        before = _summary(iv)
+        assert not spy.returned, "the old worker finished before the replacement"
+        gate.set()                             # now the stale run finishes
         deadline = time.monotonic() + 30
         while not spy.returned and time.monotonic() < deadline:
             ts.flush()
             time.sleep(0.05)
         assert spy.returned, "the stale uncertainty run never returned"
-        _pump(ts, 2.0)
-        mid = _summary(iv)
-        _run_to_table(ts, iv, n=2)             # a new table for decay 0.5
-        _pump(ts, 2.0)
+        _pump(ts, 2.0)                         # let _unc_observe process it
         final = _summary(iv)
-    assert HINT in mid and not _has_unc(mid), mid
+    assert _has_table(before) and not _has_unc(before), before
     # The old shares never appear beside the new table.
     assert _has_table(final) and not _has_unc(final), final
-    assert UNC_CAPTION not in final
+    assert UNC_CAPTION not in final and UNC_COMPUTING not in final
 
 
 def test_uncertainty_error_shows_alert_and_keeps_table(monkeypatch):

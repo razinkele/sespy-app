@@ -10,6 +10,7 @@ Boots the running app and confirms:
 """
 
 import asyncio
+from pathlib import Path
 
 from playwright.async_api import async_playwright
 
@@ -92,7 +93,9 @@ async def main():
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.goto("http://127.0.0.1:8000", wait_until="networkidle")
         await page.wait_for_timeout(1500)
-        await page.screenshot(path="C:/Users/arturas.baziukas/OneDrive - ku.lt/HORIZON_EUROPE/Marine-SABRES/SESPy/tests/screenshots/shell_after_skin.png")
+        shot = Path(__file__).resolve().parent / "screenshots" / "shell_after_skin.png"
+        shot.parent.mkdir(parents=True, exist_ok=True)
+        await page.screenshot(path=str(shot))
         print("\nscreenshot saved → tests/screenshots/shell_after_skin.png")
 
         await browser.close()
