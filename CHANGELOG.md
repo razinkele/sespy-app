@@ -6,6 +6,20 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-01
+
+Signed propagation. Requires the `sespy` library 1.21.0 (the pin moves from v1.20.0 to v1.21.0).
+
+### Changed
+- **Signed propagation replaces token diffusion in the Intervention panel.** Influence injected at the chosen element follows outgoing links (more often the stronger ones), flips sign on a negative link and loses part of its weight at every step. Removals set under "Remove these nodes" now apply: a removed element is never reached. The library keeps `token_diffusion` for scripts.
+- **Presets.** "Settings" offers "Interactive (1,000 tokens)" (the default), "Report (10,000 tokens)" and "Equal links, no decay (Donlan et al. 2026)". "Advanced settings" (collapsed) holds "Steps", "Decay per step", "Stop chance per step" and "Link choice"; editing them shows "Settings: Custom".
+- **Result table.** Elements are listed with "Reach", "Median first step", "+ share", "− share", "Net mass" and "Sign" ("~" when the sign is within noise), plus a bar chart of reach split into positive and negative parts. A mass line accounts for all injected weight: decayed, stopped, absorbed at dead ends and still moving.
+
+### Added
+- **"Estimate uncertainty"** runs in the background over 200 perturbed versions of the network and adds "Reached in % of variants" and "Sign holds in %". It uses at most 1,000 tokens per version, so under the Report preset it is measured against its own 1,000-token run, and a caption says so.
+- **"Download propagation (CSV)"** saves the parameters and the unrounded columns, with the uncertainty columns once computed. Text cells get the same formula guard as the paths CSV.
+- **Speed.** On the 121-element, 386-link test model (source N080), on the DELL laptop: default 0.004 s, report 0.011 s, uncertainty 0.515 s.
+
 ## [1.2.0] — 2026-11-23
 
 Causal path diagnostics. Requires the `sespy` library 1.20.0 (the pin moves from v1.19.0 to v1.20.0).
