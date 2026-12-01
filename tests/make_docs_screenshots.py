@@ -308,7 +308,9 @@ class Shooter:
         if not await self.poll_sel("#simulation-mc_histograms img", n=30):
             self.warn("simulation: Monte Carlo histograms did not render")
 
-    async def gate_intervention(self) -> None:
+    async def gate_intervention(self) -> bool:
+        """True when the page shows the full-model propagation result, False
+        when the shot must be skipped (never save an ablated run as it)."""
         # Ablate one node. Drive the selectize widget itself (as the BOT e2e
         # does) so the chosen node shows in the control on the shot; fall back
         # to Shiny.setInputValue (the intervention e2e pattern) if the dropdown
@@ -330,13 +332,17 @@ class Shooter:
         # Signed propagation: lift the removal first. With P001 removed D001
         # reaches a single dead end (one row, 66% absorbed), a degenerate shot.
         await self.page.click("#intervention-reset")
-        await self.poll(lambda: self.page.evaluate(
+        reset_ok = await self.poll(lambda: self.page.evaluate(
             "() => { const s = window.pyvisNetworks['intervention-intervention_network'];"
             " const n = s && s.nodes && s.nodes.get('P001');"
             " return !!n && (n.opacity === undefined || n.opacity >= 1); }"))
+        if not reset_ok:
+            # Never save a run on the ablated model as the full-model shot.
+            self.warn("intervention: P001 removal not cleared; propagation shot skipped")
+            return False
         if not await self.poll_sel("#intervention-prop_source"):
             self.warn("intervention: propagation source select missing; run skipped")
-            return
+            return True
         await self.page.select_option("#intervention-prop_source", "D001")
         await self.page.click("#intervention-prop_run")
         # 60 s, as in the intervention e2e: on a cold server the first run
@@ -345,6 +351,7 @@ class Shooter:
             self.warn("intervention: propagation result did not render")
         else:
             await self.poll_sel("#intervention-prop_chart img")
+        return True
 
     async def gate_intervention_bbn(self) -> None:
         """Forward query D001 -> GB01 with MPF1 low, so the evidence line and
@@ -437,10 +444,12 @@ class Shooter:
                     await self.gate_boolean()
                 elif value == "simulation":
                     await self.gate_simulation()
-                elif value == "intervention":
-                    await self.gate_intervention()
+                shoot = True
+                if value == "intervention":
+                    shoot = await self.gate_intervention()
                 await self.hide_notifications()
-                await self.shot(value)
+                if shoot:
+                    await self.shot(value)
                 if value == "metrics":
                     # The page scrolls on window. The output_ui wrapper itself
                     # has no box (display: contents via the fill chain), so
