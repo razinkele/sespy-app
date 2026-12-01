@@ -6,6 +6,22 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-12-01
+
+Follow-ups to signed propagation, from a code review. No library change (still `sespy` 1.21.0).
+
+### Changed
+- **The propagation table and bar chart name each element as "id · label"** (for example "A001 · Recreational boating"), as the pickers do, so two elements that share a label can be told apart. The CSV already has separate `id` and `label` columns and is unchanged in that respect.
+- **The reading notes for signed propagation** now say that the fixed random seed makes a run reproducible, but the numbers are still estimates from random walks, so small differences between elements can be sampling noise (which is why the Sign column rules "~" within noise).
+
+### Fixed
+- **CSV downloads end records with CRLF** (the RFC 4180 default) in both the propagation and the causal paths exports, so a label containing a line break is always quoted and a spreadsheet reads it back as one cell.
+
+### Internal
+- The test for dropping a stale uncertainty result now holds the old worker until a replacement run has finished, so it fails if the generation guard is removed.
+- The docs screenshot script skips the Intervention shot instead of saving an ablated result when the removal is not cleared.
+- `tests/test_shell_e2e.py` no longer writes to a path on another laptop.
+
 ## [1.3.0] — 2026-12-01
 
 Signed propagation. Requires the `sespy` library 1.21.0 (the pin moves from v1.20.0 to v1.21.0).
