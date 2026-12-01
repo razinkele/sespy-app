@@ -16,7 +16,6 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-
 from sespy import dynamics as dyn
 from sespy.data_structure import IsaData
 from sespy.qsem_import import qsem_to_isa
