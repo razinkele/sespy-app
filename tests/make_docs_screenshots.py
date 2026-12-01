@@ -327,7 +327,13 @@ class Shooter:
             " const n = s && s.nodes && s.nodes.get('P001'); return !!n && n.opacity < 1; }"))
         if not ok:
             self.warn("intervention: ablated node P001 not greyed out in the network")
-        # Signed propagation: choose a source, run (P001 stays removed)
+        # Signed propagation: lift the removal first. With P001 removed D001
+        # reaches a single dead end (one row, 66% absorbed), a degenerate shot.
+        await self.page.click("#intervention-reset")
+        await self.poll(lambda: self.page.evaluate(
+            "() => { const s = window.pyvisNetworks['intervention-intervention_network'];"
+            " const n = s && s.nodes && s.nodes.get('P001');"
+            " return !!n && (n.opacity === undefined || n.opacity >= 1); }"))
         if not await self.poll_sel("#intervention-prop_source"):
             self.warn("intervention: propagation source select missing; run skipped")
             return

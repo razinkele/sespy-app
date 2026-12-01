@@ -36,8 +36,9 @@ def _sens(rows, **over):
     return s
 
 
-def _srow(i, holds=0.9):
-    return {"id": i, "reached_share": 0.8, "sign_holds_share": holds,
+def _srow(i, holds=0.9, net_sign="+"):
+    return {"id": i, "net_sign": net_sign, "reached_share": 0.8,
+            "sign_holds_share": holds,
             "reach_q05": 0.1, "reach_q50": 0.2, "reach_q95": 0.3,
             "signed_mass_q05": -1.0, "signed_mass_q50": 0.0,
             "signed_mass_q95": 1.0}
@@ -88,6 +89,27 @@ def test_join_balanced_shows_balanced_text():
     assert j["A"] == ("80%", "propagation.balanced")
 
 
+def test_join_sign_mismatch_shows_plain_dash():
+    # Report preset: the 1,000-token run ruled "~", the 10,000-token table "+".
+    res = _result([_row("A", net_sign="+"), _row("B", net_sign="-")])
+    sens = _sens([_srow("A", None, "~"), _srow("B", 0.7, "+")])
+    j = pv.join_uncertainty(res, sens, t)
+    assert j["A"] == ("80%", "—")
+    assert j["B"] == ("80%", "—")
+
+
+def test_join_sign_agreement_keeps_share():
+    res = _result([_row("A", net_sign="-")])
+    j = pv.join_uncertainty(res, _sens([_srow("A", 0.65, "-")]), t)
+    assert j["A"] == ("80%", "65%")
+
+
+def test_join_balanced_both_tilde_stays_balanced():
+    res = _result([_row("A", net_sign="~")])
+    j = pv.join_uncertainty(res, _sens([_srow("A", None, "~")]), t)
+    assert j["A"] == ("80%", "propagation.balanced")
+
+
 def test_summary_lines_conditional_default_strength():
     lines = pv.summary_lines(_result([]), t)
     assert lines == ["propagation.mass_line|absorbed=10,decayed=40,moving=25,n=8,stopped=25"]
@@ -134,12 +156,14 @@ def test_csv_with_sensitivity_columns():
     assert ["# uncertainty_seed", "3"] in rows
     assert ["# n_runs", "20"] in rows
     hi = next(i for i, r in enumerate(rows) if r[0] == "id")
-    assert rows[hi][-8:] == ["reached_share", "sign_holds_share", "reach_q05",
+    assert rows[hi][-9:] == ["reached_share", "sign_holds_share", "reach_q05",
                              "reach_q50", "reach_q95", "signed_mass_q05",
-                             "signed_mass_q50", "signed_mass_q95"]
+                             "signed_mass_q50", "signed_mass_q95",
+                             "uncertainty_net_sign"]
     a, b = rows[hi + 1], rows[hi + 2]
-    assert a[-8:] == [""] * 8
-    assert b[-8] == "0.8"
+    assert a[-9:] == [""] * 9
+    assert b[-9] == "0.8"
+    assert b[-1] == "+"
 
 
 def test_csv_neutralises_formula_labels():

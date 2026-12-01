@@ -586,3 +586,16 @@ def test_mounts_in_mosaic_form_with_no_inputs():
                        "prop_preset_note", "prop_csv", "bbn_summary"):
             out = iv.get_output(out_id)
             assert out.status == "ok", (out_id, out.status, out.error)
+
+
+def test_setting_and_run_in_one_flush_still_runs(monkeypatch):
+    # A debounced slider value and the Run click can land in one flush; the
+    # invalidation (higher priority) must run first so it cannot clear the run.
+    spy = _spy_signed(monkeypatch)
+    with test_server(Harness().server, timeout_secs=90) as ts:
+        iv = _start(ts)
+        iv.set_inputs(prop_steps=5, prop_run=1)
+        _settle(ts, iv, _has_table)
+        html = _summary(iv)
+    assert _has_table(html), html
+    assert spy.calls == [("D001", {**WALK, "n_steps": 5, "n_tokens": 1000, "seed": 0})]

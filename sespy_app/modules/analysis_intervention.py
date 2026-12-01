@@ -508,12 +508,15 @@ def analysis_intervention_server(
         return ui.p(f"{t('propagation.preset')}: {t('propagation.preset_custom')}",
                     class_="text-muted", style="font-size: 0.8rem; margin-top: -0.5rem;")
 
-    @reactive.effect
+    # Invalidators outrank the run effects (priority 0): when a debounced
+    # setting and a Run click land in one flush, the invalidation runs first
+    # and the click then starts from the settled inputs.
+    @reactive.effect(priority=10)
     def _reset_propagation():
         event_bus.isa_change.get()
         _clear_prop()              # an in-flight run for the old model is now stale
 
-    @reactive.effect
+    @reactive.effect(priority=10)
     def _invalidate_propagation():
         # Changing the removal, the source or a setting invalidates a
         # previous run and its uncertainty: a table computed for another

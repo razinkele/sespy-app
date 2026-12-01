@@ -34,6 +34,7 @@ _WALK_COLUMNS = (
 _SENS_COLUMNS = (
     "reached_share", "sign_holds_share", "reach_q05", "reach_q50",
     "reach_q95", "signed_mass_q05", "signed_mass_q50", "signed_mass_q95",
+    "uncertainty_net_sign",
 )
 
 
@@ -62,7 +63,11 @@ def propagation_rows(result: dict, t) -> list[dict]:
 
 def join_uncertainty(rows_result: dict, sens: dict, t) -> dict[str, tuple[str, str]]:
     """Element id -> (reached, holds) for every row of the walk table.
-    Ids absent from the (smaller) uncertainty result read "rarely reached"."""
+    Ids absent from the (smaller) uncertainty result read "rarely reached".
+    "Sign holds" is measured against the uncertainty run's own baseline sign
+    (at most 1,000 tokens); when that differs from the table's sign (possible
+    under the Report preset) the share does not describe the table, so the
+    cell reads a plain dash."""
     by_id = {r["id"]: r for r in sens.get("rows", [])}
     rarely = t("propagation.rarely")
     out: dict[str, tuple[str, str]] = {}
@@ -72,10 +77,13 @@ def join_uncertainty(rows_result: dict, sens: dict, t) -> dict[str, tuple[str, s
             out[r["id"]] = (rarely, rarely)
             continue
         holds = s.get("sign_holds_share")
-        out[r["id"]] = (
-            f"{s['reached_share']:.0%}",
-            t("propagation.balanced") if holds is None else f"{holds:.0%}",
-        )
+        reached = f"{s['reached_share']:.0%}"
+        if s.get("net_sign") != r.get("net_sign"):
+            out[r["id"]] = (reached, _DASH)
+        elif holds is None:
+            out[r["id"]] = (reached, t("propagation.balanced"))
+        else:
+            out[r["id"]] = (reached, f"{holds:.0%}")
     return out
 
 
@@ -128,6 +136,9 @@ def propagation_csv(result: dict, sens: dict | None) -> str:
         row += [r.get(c) for c in _WALK_COLUMNS[2:]]
         if sens is not None:
             s = by_id.get(r["id"], {})
-            row += [s.get(c) for c in _SENS_COLUMNS]
+            # The uncertainty run's own baseline sign (its sign_holds_share
+            # is measured against it, not against the table's net_sign).
+            row += [s.get("net_sign" if c == "uncertainty_net_sign" else c)
+                    for c in _SENS_COLUMNS]
         w.writerow(row)
     return buf.getvalue()
