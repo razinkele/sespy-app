@@ -37,6 +37,7 @@ from sespy_app.i18n import Translator, t
 from sespy_app.modules._propagation_view import (
     PRESETS,
     UNCERTAINTY_MAX_TOKENS,
+    element_text,
     join_uncertainty,
     propagation_csv,
     propagation_rows,
@@ -701,7 +702,7 @@ def analysis_intervention_server(
             if any(grey):
                 ax.bar(x, grey, color=_SIGN_COLOURS["~"])
             ax.set_xticks(x)
-            ax.set_xticklabels([row["label"] for row in rows],
+            ax.set_xticklabels([element_text(row) for row in rows],
                                rotation=30, ha="right", fontsize=8)
             ax.set_ylabel("reach")
         ax.spines["top"].set_visible(False)

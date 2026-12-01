@@ -60,7 +60,8 @@ def test_rows_format_and_order():
     rows = pv.propagation_rows(_result([_row("A", "Alpha"), _row("B")]), t)
     assert [r["id"] for r in rows] == ["A", "B"]
     a = rows[0]
-    assert a["element"] == "Alpha"
+    assert a["element"] == "A · Alpha"
+    assert rows[1]["element"] == "B · B"
     assert a["reach"] == "0.50"
     assert a["pos"] == "75%" and a["neg"] == "25%"
     assert a["net"] == "+0.123"
@@ -127,8 +128,29 @@ def test_uncertainty_lines_tokens_note_only_when_fewer():
     assert len(pv.uncertainty_lines(_sens([]), 1000, t)) == 1
 
 
+def test_element_text_is_id_dot_label():
+    assert pv.element_text({"id": "A", "label": "Alpha"}) == "A · Alpha"
+    # two elements may share a label: the id tells them apart
+    a = pv.element_text({"id": "A", "label": "Same"})
+    b = pv.element_text({"id": "B", "label": "Same"})
+    assert a != b
+
+
 def _parse(text):
-    return list(csv.reader(io.StringIO(text)))
+    return list(csv.reader(io.StringIO(text, newline="")))
+
+
+def test_csv_round_trips_embedded_line_breaks():
+    res = _result([_row("A", "North\rBay"), _row("B", "Two\nlines"),
+                   _row("C", "=SUM(A1)\rx")])
+    text = pv.propagation_csv(res, None)
+    rows = _parse(text)
+    hi = next(i for i, r in enumerate(rows) if r[0] == "id")
+    body = rows[hi + 1:]
+    assert [r[1] for r in body] == ["North\rBay", "Two\nlines", "'=SUM(A1)\rx"]
+    # the writer quotes a field holding a bare CR, and ends records with CRLF
+    assert '"North\rBay"' in text
+    assert text.endswith("\r\n")
 
 
 def test_csv_header_and_values_match_rows():
