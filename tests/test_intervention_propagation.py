@@ -64,8 +64,11 @@ def fresh_reactive_lock(monkeypatch):
     # no-out-links run returns at once) then fails in a later test with
     # "bound to a different event loop" and its result never arrives.
     # One app process has one loop, so this is a test-harness artefact.
+    # shiny >= 1.9.0 has no such lock (asynchronous reactive execution
+    # model; reactive.lock() is a no-op), so there is nothing to reset.
     from shiny.reactive import _core
-    monkeypatch.setattr(_core._reactive_environment, "_lock", None)
+    if hasattr(_core._reactive_environment, "_lock"):
+        monkeypatch.setattr(_core._reactive_environment, "_lock", None)
 
 
 @pytest.fixture(autouse=True)
