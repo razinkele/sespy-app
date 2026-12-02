@@ -21,6 +21,7 @@ from shiny import Inputs, Outputs, Session, module, reactive, render, ui
 
 from sespy_app.event_bus import EventBus
 from sespy_app.i18n import Translator, t
+from sespy_app.modules import _food_web_view as view
 
 FEEDING_VALUES = ("", "target_eats_source", "source_eats_target")
 
@@ -59,6 +60,12 @@ def analysis_food_web_ui() -> ui.Tag:
                     "fw_accept_all", t("food_web.accept_all"),
                     class_="btn btn-sm btn-outline-primary mb-2"),
                 ui.output_ui("fw_links_ui"),
+                ui.tags.hr(),
+                ui.h5(t("food_web.results"), class_="mt-3"),
+                ui.output_ui("fw_summary"),
+                ui.output_plot("fw_chart", height="380px"),
+                ui.download_button("fw_csv", t("food_web.csv"),
+                                   class_="btn-sm btn-outline-secondary"),
             ),
         ),
         class_="sespy-card sespy-card-canvas",
@@ -303,3 +310,71 @@ def analysis_food_web_server(
     def _model_changed_clears_pending():
         event_bus.isa_change.get()
         pending.set(None)
+
+    # ---- results -----------------------------------------------------------
+
+    @reactive.calc
+    def _summary() -> dict:
+        event_bus.isa_change.get()
+        return fw.food_web_summary(project_data.get().isa_data)
+
+    @output
+    @render.ui
+    def fw_summary():
+        event_bus.isa_change.get()
+        isa = project_data.get().isa_data
+        if not fw.members(isa):
+            return ui.p(tr("food_web.no_members"), class_="text-muted")
+        s = _summary()
+        if not s["has_web"]:
+            return ui.p(tr("food_web.no_links"), class_="text-muted")
+        cols = ["element", "level", "role", "k", "k_bu", "k_td", "ti",
+                "impact", "negative"]
+        header = ui.tags.tr(*(ui.tags.th(tr(f"food_web.col_{c}")) for c in cols))
+        body = []
+        for r in view.food_web_rows(s, tr):
+            cells = [r["element"], r["level"], r["role"], r["k"], r["k_bu"],
+                     r["k_td"], r["ti"], r["impact"], r["neg"]]
+            body.append(ui.tags.tr(*(ui.tags.td(c) for c in cells),
+                                   class_="table-warning" if r["hot"] else None))
+        parts = [ui.tags.table(ui.tags.thead(header), ui.tags.tbody(*body),
+                               class_="table table-sm")]
+        for key, params in s["notes"]:
+            parts.append(ui.p(tr(key, **params), class_="text-muted",
+                              style="font-size: 0.85rem;"))
+        return ui.div(*parts)
+
+    @render.download_button(filename="food_web.csv")
+    def fw_csv():
+        yield view.food_web_csv(_summary())
+
+    @output
+    @render.plot
+    def fw_chart():
+        import matplotlib.pyplot as plt
+
+        s = _summary()
+        fig, ax = plt.subplots(figsize=(8, 3.8))
+        pts = view.chart_points(s) if s["has_web"] else {}
+        if pts:
+            top_k, top_i = view.top_k_ids(s), view.top_impact_ids(s)
+            for (prey, pred) in fw.feeding_pairs(project_data.get().isa_data):
+                if prey != pred and prey in pts and pred in pts:
+                    ax.annotate("", xy=pts[pred], xytext=pts[prey],
+                                arrowprops={"arrowstyle": "->", "color": "#888888",
+                                            "lw": 1, "shrinkA": 8, "shrinkB": 8})
+            for mid, (x, y) in pts.items():
+                big = mid in top_k or mid in top_i
+                ax.scatter([x], [y], s=260 if big else 90, zorder=3,
+                           color="#b03a2e" if big else "#7fa6c9")
+                ax.annotate(mid, (x, y), textcoords="offset points",
+                            xytext=(0, 12), ha="center", fontsize=8)
+            ax.set_xlim(0, 1)
+            ax.set_xticks([])
+            ax.set_ylabel(tr("food_web.col_level"))
+            ys = [y for _, y in pts.values()]
+            ax.set_ylim(min(ys) - 0.5, max(ys) + 0.6)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        fig.tight_layout()
+        return fig

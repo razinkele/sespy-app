@@ -322,3 +322,62 @@ def test_confirm_after_untick_applies_nothing_and_relists():
         scope.set_inputs(fw_accept_all_confirm=2)   # confirming the fresh list applies
         ts.flush()
         assert _flagged(h) == ["P", "Z", "F", "S"] and len(_feeding(h)) == 4
+
+
+# ---- results ---------------------------------------------------------------
+
+def _marked_isa(ids=("P", "Z", "F", "S")):
+    isa = _members_isa(set(ids))
+    marks = {"P|Z|+": "target_eats_source", "Z|F|+": "target_eats_source",
+             "P|F|+": "target_eats_source", "F|S|+": "target_eats_source"}
+    return data_structure.IsaData(
+        elements=isa.elements,
+        connections=[dataclasses.replace(c, feeding=marks.get(
+            f"{c.source}|{c.target}|{c.polarity}", c.feeding))
+            for c in isa.connections])
+
+
+def test_summary_empty_states():
+    h = Harness(_members_isa(set()))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "Tick at least two members" in _html(scope, "fw_summary")
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "Mark at least one feeding link" in _html(scope, "fw_summary")
+
+
+def test_summary_table_for_marked_web():
+    h = Harness(_marked_isa())
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        html = _html(scope, "fw_summary")
+        assert html.count("<tr") == 5          # header + 4 members
+        assert "F · Herring" in html and "2.50" in html
+        assert "table-warning" in html
+
+
+def test_results_follow_model_change():
+    h = Harness(_marked_isa())
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "S · Seal" in _html(scope, "fw_summary")
+        scope.set_inputs(**SEED, fw_clear=0)
+        ts.flush()
+        scope.set_inputs(fw_clear=1)
+        ts.flush()
+        assert "Tick at least two members" in _html(scope, "fw_summary")
+
+
+def test_chart_renders():
+    h = Harness(_marked_isa())
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        ts.flush()
+        assert scope.get_output("fw_chart").status == "ok"
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        ts.flush()
+        assert scope.get_output("fw_chart").status == "ok"
