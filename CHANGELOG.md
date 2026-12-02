@@ -6,6 +6,13 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.3.3] — 2026-12-02
+
+Bug fixes, a library patch (`sespy` 1.21.1) and safer deploys.
+
+### Changed
+- **Library pinned to `sespy` 1.21.1**, whose connection scorer no longer lets its per-name caches grow without limit in a long-running server (razinkele/SESPy#40). Scores are unchanged.
+
 ### Fixed
 - **SES Wizard: Remove now works on a free-text step that already has saved answers** (razinkele/SESPy#38). Going back to a completed step and pressing Remove used to do nothing, and Next saved every answer again. Remove now drops the last row even if it was saved, and Next saves only the rows shown. In the R app, too, clicking a saved answer removes it.
 - **Export Report: the "Include Regional Context" checkbox is shown in the session's language** (razinkele/SESPy#34). It used to keep the language the server started in, for example English in a `?lang=es` session, and it did not change when you switched language.
