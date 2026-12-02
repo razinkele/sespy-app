@@ -609,7 +609,16 @@ undo_swap() {
   check_restore sespy_app && check_restore sespy &&
   restore_old sespy_app && restore_old sespy &&
   if [ -d sespy_app ]; then home=sespy_app; else home=sespy; fi &&
-  rescue_logs sespy_app.incoming \"\$home\" &&
+  # The original store is in sespy_app.incoming/logs once the logs move ran;
+  # a store at home now was recreated by a worker meanwhile (possibly
+  # carried back in by restore_old), so it goes aside and the original
+  # returns. Exit 10, not 9, if the original cannot be put back.
+  if [ -e sespy_app.incoming/logs ]; then
+    if [ -e \"\$home/logs\" ]; then
+      aside_logs \"\$home\" 'was recreated by a worker during the swap' || return;
+    fi;
+    mkdir -p \"\$home\" && mv -T sespy_app.incoming/logs \"\$home/logs\" || return;
+  fi &&
   rescue_logs sespy.incoming \"\$home\" &&
   rescue_logs sespy_app.old \"\$home\" &&
   rescue_logs sespy.old \"\$home\"

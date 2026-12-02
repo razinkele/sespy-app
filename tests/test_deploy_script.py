@@ -991,6 +991,24 @@ def test_failed_app_py_rename_restores_both_packages(fake):
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
 
 
+def test_undo_keeps_original_store_over_worker_replacement(fake):
+    """A worker recreates sespy_app/logs right after the store moved into
+    sespy_app.incoming; that replacement then travels into sespy_app.old.
+    When the swap is undone, the ORIGINAL store must be live again and the
+    replacement set aside, not the other way round (CodeRabbit, PR #8)."""
+    _old_release(fake)
+    prelude = """mv() {
+  if [ "$*" = "-f app.py.incoming app.py" ]; then echo "mv: injected failure" >&2; return 1; fi
+  command mv "$@" || return
+  if [ "$*" = "-T sespy_app/logs sespy_app.incoming/logs" ]; then
+    mkdir -p sespy_app/logs && printf WORKER > sespy_app/logs/feedback.db
+  fi
+}"""
+    cp = fake.run(STUB_SSH_PRELUDE=prelude)
+    assert cp.returncode == 9, fake.out
+    _assert_old_release_back(fake)
+
+
 def test_settings_create_failure_still_restarts(fake):
     # printf as a failing function: the settings write fails remotely
     cp = fake.run(STUB_SSH_PRELUDE="printf() { return 1; }")
