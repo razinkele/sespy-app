@@ -67,8 +67,8 @@ def test_section_references_resolve(manual):
     assert not sorted({n for n in refs if n not in headings})
     contents = manual.split("## Contents", 1)[1].split("\n---", 1)[0]
     assert [int(n) for n in re.findall(r"(?:^|· )(\d+)\. ", contents, flags=re.M)] == headings
-    for s in ("Rate Connections (section 11)", "**Recent Projects** (section 23)",
-              "**Help** (section 25)"):
+    for s in ("Rate Connections (section 11)", "**Recent Projects** (section 24)",
+              "**Help** (section 26)"):
         assert s in manual, s
 
 

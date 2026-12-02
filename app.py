@@ -36,6 +36,10 @@ from sespy_app.modules.analysis_boolean import (
     analysis_boolean_ui,
 )
 from sespy_app.modules.analysis_bot import analysis_bot_server, analysis_bot_ui
+from sespy_app.modules.analysis_food_web import (
+    analysis_food_web_server,
+    analysis_food_web_ui,
+)
 from sespy_app.modules.analysis_intervention import (
     analysis_intervention_server,
     analysis_intervention_ui,
@@ -106,6 +110,7 @@ NAV: list[NavItem] = [
     NavItem(id="simulation",  icon="wave-square",         label="Dynamic Simulation",  label_key="nav.simulation"),
     NavItem(id="bot",         icon="chart-area",           label="Behaviour Over Time", label_key="nav.bot"),
     NavItem(id="intervention", icon="hand-pointer", label="Intervention",     label_key="nav.intervention"),
+    NavItem(id="food_web", icon="fish", label="Food Web", label_key="nav.food_web"),
     NavItem(id="simplify",  icon="scissors",        label="Simplify Network",  label_key="nav.simplify"),
     NavItem(id="import",   icon="file-excel",      label="Import Data",       label_key="nav.import"),
     NavItem(id="recent",   icon="folder-open",     label="Recent Projects",   label_key="nav.recent"),
@@ -136,7 +141,7 @@ NAV_TO_STEP = {
     "cld": "visualize", "loops": "analyze", "metrics": "analyze",
     "leverage": "analyze", "quadrant": "analyze", "boolean": "analyze", "simulation": "analyze",
     "bot": "analyze",
-    "intervention": "analyze", "simplify": "analyze",
+    "intervention": "analyze", "food_web": "analyze", "simplify": "analyze",
     "import": "create",
     "recent": "start", "report": "report",
 }
@@ -158,6 +163,7 @@ PANELS = (
     ui.nav_panel("Dynamic Simulation",  analysis_simulation_ui("simulation"),      value="simulation"),
     ui.nav_panel("Behaviour Over Time", analysis_bot_ui("bot"),                    value="bot"),
     ui.nav_panel("Intervention",      analysis_intervention_ui("intervention"),    value="intervention"),
+    ui.nav_panel("Food Web",          analysis_food_web_ui("food_web"),            value="food_web"),
     ui.nav_panel("Simplify Network",  analysis_simplify_ui("simplify"),            value="simplify"),
     ui.nav_panel("Import Data",       import_data_ui("import"),                    value="import"),
     ui.nav_panel("Recent Projects",   recent_projects_ui("recent"),                value="recent"),
@@ -312,6 +318,12 @@ def server(input: Inputs, output: Outputs, session: Session) -> None:
     )
     analysis_intervention_server(
         "intervention",
+        project_data=project_data,
+        event_bus=event_bus,
+        translator=translator,
+    )
+    analysis_food_web_server(
+        "food_web",
         project_data=project_data,
         event_bus=event_bus,
         translator=translator,
