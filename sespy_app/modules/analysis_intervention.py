@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from typing import Any
 
 from pyvis.network import Network
@@ -54,12 +55,17 @@ from sespy_app.modules._propagation_view import (
 _COMPUTING = object()
 
 #: Signed propagation: fixed arguments, not client-settable (as the path
-#: robustness check in analysis_metrics). The fixed walk seed makes two
-#: sources differ by structure rather than by chance.
+#: robustness check in analysis_metrics). The fixed walk seed makes a run
+#: reproducible; sources share the random stream, which narrows (but does not
+#: remove) chance differences between them.
 _PROP_SEED = 0
 _UNC_N_RUNS = 200
 _UNC_BASE = 0.5
 _UNC_SEED = 0
+
+#: Seconds the "Settings: Custom" note waits after a preset change, so the
+#: preset's slider updates can make their browser round trip first.
+_PRESET_GRACE_S = 1.0
 
 #: Sign colours, shared by the table's Sign cell and the chart.
 _SIGN_COLOURS = {"+": "#2e7d32", "-": "#c62828", "~": "#757575"}
@@ -406,6 +412,8 @@ def analysis_intervention_server(
     _prop_gen = [0]
     _unc_state: reactive.Value[Any] = reactive.value(None)    # None | _COMPUTING | result | {"error"}
     _unc_gen = [0]
+    # Preset last seen by the note and when it changed (monotonic seconds).
+    _note_preset: list[Any] = [None, -math.inf]
 
     def _clear_unc() -> None:
         _unc_gen[0] += 1           # any in-flight or queued run is now stale
@@ -504,7 +512,16 @@ def analysis_intervention_server(
         # "Custom" once the Advanced controls no longer hold the chosen
         # preset's values; the preset itself stays as chosen (its token
         # count still applies).
-        if _walk_matches_preset(_preset(), _walk_settings()):
+        preset = _preset()
+        now = time.monotonic()
+        if _note_preset[0] is not None and preset != _note_preset[0]:
+            _note_preset[1] = now
+        _note_preset[0] = preset
+        if _walk_matches_preset(preset, _walk_settings()):
+            return None
+        wait = _PRESET_GRACE_S - (now - _note_preset[1])
+        if wait > 0:               # the preset's slider updates are in flight
+            reactive.invalidate_later(wait)
             return None
         return ui.p(f"{t('propagation.preset')}: {t('propagation.preset_custom')}",
                     class_="text-muted", style="font-size: 0.8rem; margin-top: -0.5rem;")

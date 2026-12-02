@@ -6,6 +6,9 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+### Fixed
+- **Choosing a propagation preset no longer flashes "Settings: Custom"** for a moment while the Advanced sliders move to the preset's values. The note now waits a second for the sliders before saying the settings differ from the preset.
+
 ## [1.3.1] — 2026-12-01
 
 Follow-ups to signed propagation, from a code review. No library change (still `sespy` 1.21.0).
