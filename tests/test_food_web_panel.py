@@ -145,10 +145,10 @@ def test_edit_keeps_other_fields_and_connections():
 
 # ---- Feeding links and suggestions (A2) -------------------------------------
 
+# `fw_feed_set` / `fw_accept` are JS-only event inputs and are NOT seeded: the
+# first event of a session must apply (it used to be swallowed by ignore_init).
 SEED = dict(fw_members=[], fw_select_all=0, fw_accept_all=0,
-            fw_accept_all_confirm=0,
-            fw_feed_set={"link": "", "value": ""},
-            fw_accept={"prey": "", "predator": ""})
+            fw_accept_all_confirm=0)
 
 
 def _members_isa(ids):
@@ -187,6 +187,38 @@ def test_select_sets_feeding_value():
         assert _feeding(h) == {"P|Z|+": "target_eats_source"}
         assert _changes(h) == before + 1
         assert "Zooplankton eats Phytoplankton" in _html(scope, "fw_links_ui")
+
+
+def test_unset_event_inputs_do_not_error():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        ts.flush()
+        assert _changes(h) == 0 and _feeding(h) == {}
+        assert scope.get_output("fw_links_ui").status == "ok"
+
+
+def test_first_feed_set_of_session_applies():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        ts.flush()
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        ts.flush()
+        assert _feeding(h) == {"P|Z|+": "target_eats_source"}
+        assert _changes(h) == 1
+
+
+def test_first_accept_of_session_applies():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        ts.flush()
+        scope.set_inputs(fw_accept={"prey": "P", "predator": "Z"})
+        ts.flush()
+        assert _feeding(h) == {"P|Z|+": "target_eats_source"}
+        assert _flagged(h) == ["P", "Z"]
 
 
 def test_suggestions_banner_counts_pairs():

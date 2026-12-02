@@ -257,8 +257,13 @@ def analysis_food_web_server(
             parts.append(ui.p(tr("food_web.no_links"), class_="text-muted"))
         return ui.div(*parts)
 
+    # No `ignore_init`: this input is set only by JS, so it is unset at start;
+    # an unset input stops the first run with a SilentException, which leaves
+    # `ignore_init` armed to swallow the user's FIRST real event. Reading an
+    # unset input here is harmless (the effect just stops), and the dict check
+    # rejects anything that is not an event.
     @reactive.effect
-    @reactive.event(input.fw_feed_set, ignore_init=True)
+    @reactive.event(input.fw_feed_set)
     def _feed_set():
         msg = input.fw_feed_set()
         if not isinstance(msg, dict):
@@ -270,7 +275,7 @@ def analysis_food_web_server(
         _apply({msg.get("link", ""): value}, set())
 
     @reactive.effect
-    @reactive.event(input.fw_accept, ignore_init=True)
+    @reactive.event(input.fw_accept)  # no ignore_init: see `_feed_set`
     def _accept_one():
         msg = input.fw_accept()
         if not isinstance(msg, dict):
