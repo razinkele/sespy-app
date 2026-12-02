@@ -302,3 +302,36 @@ def test_panel_without_snapshot_records_nothing():
         assert HEADINGS[0] not in _preview(s)
         with reactive.isolate():
             assert holder[0].get() == frozenset()
+
+
+def test_context_checkbox_label_follows_session_language(monkeypatch):
+    """The panel UI is built once at startup, so the label must be set from
+    the session's language and follow a switch (razinkele/SESPy#34)."""
+    from _paths import TRANSLATIONS
+
+    from sespy_app.i18n import Translator, load_translations
+    labels: list[str] = []
+    monkeypatch.setattr(mod.ui, "update_checkbox",
+                        lambda id, **kw: labels.append(kw.get("label")))
+    tr = Translator(translations=load_translations(TRANSLATIONS))
+    tr.set_language("es")
+
+    def server(input, output, session):
+        mod.report_export_server(
+            "report", project_data=reactive.value(_project("baltic_lagoon")),
+            event_bus=create_event_bus(), translator=tr, snapshot=VENDORED,
+            reference_reads=reactive.value(frozenset()))
+
+        # As the dashboard's language selector does: switch inside the session.
+        @reactive.effect
+        @reactive.event(input.t_lang, ignore_init=True)
+        def _switch():
+            tr.set_language(input.t_lang())
+
+    with test_server(server) as ts:
+        ts.set_inputs(t_lang="es")         # the initial value (ignore_init)
+        ts.flush()
+        assert labels and labels[-1] == "Incluir Contexto Regional", labels
+        ts.set_inputs(t_lang="fr")
+        ts.flush()
+        assert labels[-1] == "Inclure le Contexte Régional", labels
