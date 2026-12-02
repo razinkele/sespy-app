@@ -6,6 +6,19 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-02
+
+A Food Web panel: trophic levels and keystone species.
+
+### Added
+- **Food Web panel** (Analyze group). Tick the MPF elements that belong to the food web, mark who eats whom on the links between them (or accept the suggestions the panel makes from opposite two-way links), and read each species' trophic level, role, Jordán keystone index (K), topological importance, impact (how many other members a change reaches) and negative share. A chart places the species by level, and "Download CSV" saves the table. A species that has predators but no prey marked is flagged "Basal (no prey marked)" so you can check it really is a producer.
+- **Food web section in the exported report** (HTML, PDF and Word) when feeding links are marked, from `sespy` 1.22.0.
+- User manual section 21, Food Web; the following sections are renumbered.
+
+### Changed
+- **Library pinned to `sespy` 1.22.0.**
+- Marking a feeding link saves the project in a newer format that older SESPy versions warn about when they open it. Models without marks are saved as before.
+
 ## [1.3.3] — 2026-12-02
 
 Bug fixes, a library patch (`sespy` 1.21.1) and safer deploys.

@@ -1,6 +1,6 @@
 # SESPy User Manual
 
-**Version 1.3.3 · December 2026**
+**Version 1.4.0 · December 2026**
 
 SESPy is the Python port of the MarineSABRES Social-Ecological Systems (SES) Toolbox. It helps a facilitator and a group of stakeholders build a causal loop diagram of a marine social-ecological system, typed with the DAPSI(W)R(M) framework, and then interrogate that diagram: which feedback loops it contains, which elements carry leverage, where governance does not reach the pressures it should, how robust the structure is, and what an intervention might propagate into.
 
@@ -17,13 +17,13 @@ This manual has four parts. Part I gets you started. Part II walks through every
 4. Projects: saving, loading, autosave, recovery, language and theme
 
 **Part II — Panels**
-5. Project Setup · 6. Stakeholders · 7. Templates · 8. SES Wizard · 9. Edit Data · 10. Response Register · 11. Rate Connections · 12. CLD Visualization · 13. Loop Analysis · 14. Network Metrics · 15. Leverage Points · 16. Factor Quadrant · 17. Boolean & Laplacian · 18. Dynamic Simulation · 19. Behaviour Over Time · 20. Intervention · 21. Simplify Network · 22. Import Data · 23. Recent Projects · 24. Export Report · 25. Topbar: Feedback, About, Options, Help
+5. Project Setup · 6. Stakeholders · 7. Templates · 8. SES Wizard · 9. Edit Data · 10. Response Register · 11. Rate Connections · 12. CLD Visualization · 13. Loop Analysis · 14. Network Metrics · 15. Leverage Points · 16. Factor Quadrant · 17. Boolean & Laplacian · 18. Dynamic Simulation · 19. Behaviour Over Time · 20. Intervention · 21. Food Web · 22. Simplify Network · 23. Import Data · 24. Recent Projects · 25. Export Report · 26. Topbar: Feedback, About, Options, Help
 
 **Part III — Scientific background**
-26. DAPSI(W)R(M) typing · 27. Causal loop diagrams · 28. Feedback loops and delay · 29. Centrality and the leverage composite · 30. Vester influence × dependence · 31. Meadows realms and adjusted loop centrality · 32. Social-ecological fit · 33. Governance gap · 34. Governance actor influence and concentration · 35. Cascade vulnerability and the KL early warning · 36. Causal paths · 37. SES subsystem modules (hypermodules) · 38. Uncertainty scoring (D2D) · 39. Loop dominance over time · 40. Signed propagation · 41. Laplacian stability and Boolean attractors · 42. Multi-rater consensus and contested edges · 43. Stakeholder power × interest · 44. Bayesian options: rater posteriors and the path-set belief network
+27. DAPSI(W)R(M) typing · 28. Causal loop diagrams · 29. Feedback loops and delay · 30. Centrality and the leverage composite · 31. Vester influence × dependence · 32. Meadows realms and adjusted loop centrality · 33. Social-ecological fit · 34. Governance gap · 35. Governance actor influence and concentration · 36. Cascade vulnerability and the KL early warning · 37. Causal paths · 38. SES subsystem modules (hypermodules) · 39. Uncertainty scoring (D2D) · 40. Loop dominance over time · 41. Signed propagation · 42. Laplacian stability and Boolean attractors · 43. Multi-rater consensus and contested edges · 44. Stakeholder power × interest · 45. Bayesian options: rater posteriors and the path-set belief network
 
 **Part IV — References**
-45. Foundations · 46. Literature that shaped v1.0 to v1.7
+46. Foundations · 47. Literature that shaped v1.0 to v1.7
 
 **Appendix**
 A. File formats · B. URL parameters · C. Glossary · D. Known limitations
@@ -53,9 +53,9 @@ Across the top of the page is a six-step **workflow stepper**. It is a guide, no
 | Analyze | Loop Analysis | Loop Analysis, Network Metrics, Leverage Points, Factor Quadrant, Boolean & Laplacian, Dynamic Simulation, Behaviour Over Time, Intervention, Simplify Network |
 | Report | Export Report | Export Report |
 
-Down the left is the **navigation** listing all twenty panels. The burger icon collapses it to icons only. Pinned to the bottom of the sidebar, below the navigation, sit three **quick actions**: Save Project, Load Project and New Project (section 4). The app opens on CLD Visualization.
+Down the left is the **navigation** listing all twenty-one panels. The burger icon collapses it to icons only. Pinned to the bottom of the sidebar, below the navigation, sit three **quick actions**: Save Project, Load Project and New Project (section 4). The app opens on CLD Visualization.
 
-In the top right are four small buttons: **Feedback**, **About**, **Options** and **Help** (section 25). The manual you are reading is the Manual tab of the About dialog.
+In the top right are four small buttons: **Feedback**, **About**, **Options** and **Help** (section 26). The manual you are reading is the Manual tab of the About dialog.
 
 ## 3. The sample project
 
@@ -83,7 +83,7 @@ Loop Analysis finds five feedback loops in it. The three that close through dema
 
 **Reference data.** A project records which R reference data (knowledge base, governance database) its suggestions and report context came from. If you load a project saved with different reference data, a warning says that suggestions and report context may differ, and adds when the original data is not available on this server. Files saved by SESPy 1.16 or later open in 1.15 as files from a newer SESPy (see above).
 
-**Recent Projects** (section 23) lists files opened with Load Project.
+**Recent Projects** (section 24) lists files opened with Load Project.
 
 **Language and theme** are set in the Options dialog. Nine interface languages are available; the language resets to English at the start of each session unless a `?lang=` URL parameter is used (Appendix B). Two themes exist, Light Marine and Deep Ocean (dark).
 
@@ -111,7 +111,7 @@ Each section below names the panel as it appears in the navigation, then covers 
 
 ![Stakeholders](docs/screenshots/stakeholders.png)
 
-**Purpose.** A stakeholder register with a power × interest grid, engagement and communication planning, summary analytics and exports (section 43).
+**Purpose.** A stakeholder register with a power × interest grid, engagement and communication planning, summary analytics and exports (section 44).
 
 **Controls.** Five tabs. **Register**: "Add / edit stakeholder" with Name, Type, Sector, Contact, Interests, Role, Power (High/Medium/Low), Interest (High/Medium/Low), Attitude, Engagement level and "Roles (D5.4 actor typology)" (any of Inputters, Extractors, Regulators, Affectees, Beneficiaries and Influencers); "Save stakeholder" and "Cancel"; "Edit selected" and "Remove selected" act on the highlighted row of the register table. **Power-Interest Grid** has no controls. **Engagement Planning**: Stakeholder, Engagement method, date, objectives, outcomes, Status, Facilitator, "Add activity". **Communication Plan**: Target audience, Communication type, date, Frequency, key message, responsible person, "Add communication". **Analysis** carries the export buttons: "Download full report (Excel)", "Download Power-Interest grid (PNG)", "Download summary (PDF)".
 
@@ -185,9 +185,9 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 ![Rate Connections](docs/screenshots/rate.png)
 
-**Purpose.** Multi-rater elicitation (section 42). Each registered stakeholder records their own view of every connection; a consensus is recomputed and written back so every analysis sees it.
+**Purpose.** Multi-rater elicitation (section 43). Each registered stakeholder records their own view of every connection; a consensus is recomputed and written back so every analysis sees it.
 
-**Controls.** In the sidebar: "Rating as" picks the stakeholder whose rating you are entering, "Show contested only" filters the table to connections whose raters disagree on sign, and "Blind mode (hide others' ratings)" hides the other ratings until you have submitted your own. "Bayesian consensus (posteriors)" adds two columns, P(+) with its 95% credible interval and the most probable strength, weights every rating by its rater's confidence, and switches the contested criterion to "the interval straddles 0.5" (section 44). The stored consensus is not changed. Selecting a row opens "Your rating": Polarity, Strength (Weak, Medium, Strong), Confidence (1 to 5), Delay, "Save my rating" and "Remove mine".
+**Controls.** In the sidebar: "Rating as" picks the stakeholder whose rating you are entering, "Show contested only" filters the table to connections whose raters disagree on sign, and "Blind mode (hide others' ratings)" hides the other ratings until you have submitted your own. "Bayesian consensus (posteriors)" adds two columns, P(+) with its 95% credible interval and the most probable strength, weights every rating by its rater's confidence, and switches the contested criterion to "the interval straddles 0.5" (section 45). The stored consensus is not changed. Selecting a row opens "Your rating": Polarity, Strength (Weak, Medium, Strong), Confidence (1 to 5), Delay, "Save my rating" and "Remove mine".
 
 **Outputs.** A count of contested edges, the connections table with the consensus values, the number of ratings, whether you have rated it, and a disagreement marker; and "Current ratings", one line per rater.
 
@@ -213,11 +213,11 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Purpose.** Enumerate the feedback loops in the diagram and classify each one.
 
-**Controls.** "Max loop length" (default 6) and "Max loops to find" (default 200) bound the search; "Detect loops" runs it. "Show uncertainty (Monte Carlo)" adds four probability columns computed by resampling the diagram (section 38) with "Monte Carlo samples" draws. "Inspect a loop" picks one loop for the detail view. "Flip signs by rater posterior" makes the Monte Carlo sign flips follow the rater posterior (section 44) instead of the confidence heuristic.
+**Controls.** "Max loop length" (default 6) and "Max loops to find" (default 200) bound the search; "Detect loops" runs it. "Show uncertainty (Monte Carlo)" adds four probability columns computed by resampling the diagram (section 39) with "Monte Carlo samples" draws. "Inspect a loop" picks one loop for the detail view. "Flip signs by rater posterior" makes the Monte Carlo sign flips follow the rater posterior (section 45) instead of the confidence heuristic.
 
 **Outputs.** The "Classification" block counts Reinforcing, Balancing and Oscillation-prone loops. The "Detected feedback loops" table lists every loop with its behaviour, whether it is delayed, its type, length and path; a warning marker after the behaviour means one of its edges has a contested sign. With uncertainty on, the columns "Existence %", "Reinforcing %", "Balancing %" and "Contested" appear. "Selected loop" shows the chosen loop as a small diagram with its path spelled out.
 
-**Reading it.** A loop is reinforcing when it has an even number of negative links and balancing when the number is odd (section 28). Oscillation-prone marks a balancing loop that contains a delayed link. The caption says it plainly: this is a structural signature, not a simulation, and actual behaviour depends on gains and delay magnitudes the diagram does not carry.
+**Reading it.** A loop is reinforcing when it has an even number of negative links and balancing when the number is odd (section 29). Oscillation-prone marks a balancing loop that contains a delayed link. The caption says it plainly: this is a structural signature, not a simulation, and actual behaviour depends on gains and delay magnitudes the diagram does not carry.
 
 **Caveats.** Any edit to the project clears the detected set; run "Detect loops" again. Dense diagrams can have more loops than the cap; when that happens other panels that sum over loops say so (section 15).
 
@@ -234,12 +234,12 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 1. **Top-ranked elements**, the table for the chosen metric.
 2. **Distribution**, a histogram of the chosen metric.
 3. **Network sized by metric**, the diagram with node size proportional to the metric.
-4. **Social-ecological fit** (section 32). A sentence saying what the number measures, the number, and a caption of the form "x of y edges cross the social–ecological boundary".
-5. **Governance gap** (section 33). A sentence saying what the number measures, the pressure-gap fraction, how many pressure nodes lack a direct governance response, and any governance elements with no path into the ecological subsystem. Five plain-language messages cover the degenerate cases, from "not enough structure" to "model is largely untyped — map themes to DAPSI(W)R(M) first".
-6. **Governance actor influence** (section 34). A one-line verdict, either "Governance influence is distributed across n actors" or "concentrated in <actor>", with the dominant actor's share and the normalised entropy. Below it, a table of governance elements with betweenness, eigenvector, PageRank and the composite influence.
-7. **Cascade vulnerability** (section 35). Button-gated: press "Run cascade analysis". The result names the cascade threshold node, names the early-warning node with both step numbers, and lists every removal step with the surviving connected fraction, the surviving loop count, the single-step drop and the KL divergence.
-8. **Causal pathways** (section 36). Button-gated: choose "From" and "To", press "Trace paths". The result counts positive, negative and ambiguous paths, names the strongest positive and the strongest negative route, says when both signs connect the pair, and counts the disjoint routes among the paths listed. A table lists the paths strongest first with "Score", "Links", "Sign", "Weakest link", "Delays" and "Min. confidence". "Download paths (CSV)" saves the full list; "Test robustness" runs 500 perturbed versions of the network in the background and adds, for each path, how often it stays the top route of its sign, keeps its sign and survives, plus the links whose uncertainty most often changes the top route.
-9. **SES subsystem modules** (section 37). Button-gated: press "Detect subsystem modules". The result counts modules, gives the share of typed elements that belong to one, and lists each module with its tier composition and member labels.
+4. **Social-ecological fit** (section 33). A sentence saying what the number measures, the number, and a caption of the form "x of y edges cross the social–ecological boundary".
+5. **Governance gap** (section 34). A sentence saying what the number measures, the pressure-gap fraction, how many pressure nodes lack a direct governance response, and any governance elements with no path into the ecological subsystem. Five plain-language messages cover the degenerate cases, from "not enough structure" to "model is largely untyped — map themes to DAPSI(W)R(M) first".
+6. **Governance actor influence** (section 35). A one-line verdict, either "Governance influence is distributed across n actors" or "concentrated in <actor>", with the dominant actor's share and the normalised entropy. Below it, a table of governance elements with betweenness, eigenvector, PageRank and the composite influence.
+7. **Cascade vulnerability** (section 36). Button-gated: press "Run cascade analysis". The result names the cascade threshold node, names the early-warning node with both step numbers, and lists every removal step with the surviving connected fraction, the surviving loop count, the single-step drop and the KL divergence.
+8. **Causal pathways** (section 37). Button-gated: choose "From" and "To", press "Trace paths". The result counts positive, negative and ambiguous paths, names the strongest positive and the strongest negative route, says when both signs connect the pair, and counts the disjoint routes among the paths listed. A table lists the paths strongest first with "Score", "Links", "Sign", "Weakest link", "Delays" and "Min. confidence". "Download paths (CSV)" saves the full list; "Test robustness" runs 500 perturbed versions of the network in the background and adds, for each path, how often it stays the top route of its sign, keeps its sign and survives, plus the links whose uncertainty most often changes the top route.
+9. **SES subsystem modules** (section 38). Button-gated: press "Detect subsystem modules". The result counts modules, gives the share of typed elements that belong to one, and lists each module with its tier composition and member labels.
 
 ![Cascade vulnerability block after running](docs/screenshots/metrics_cascade.png)
 
@@ -257,7 +257,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Outputs.** "Highest leverage elements": rank, id, label, type, realm (Parameters, Feedbacks, Design, Intent), ALC and the leverage score. With uncertainty on, a 95% confidence interval and an "unstable" flag per element. "Network sized by leverage" draws the diagram with node size proportional to the score.
 
-**Reading it.** Score is the sum of standardised betweenness, eigenvector and PageRank (section 29). Realm is the Meadows level an intervention at that element would act on; an Activity that sits inside a detected feedback loop is placed in Feedbacks rather than Design, so two Activities can differ (section 31). ALC sums the signed strength of every loop the element sits in: positive is amplifying, negative is damping, zero means it is on no loop. It is not on the same scale as the leverage score beside it.
+**Reading it.** Score is the sum of standardised betweenness, eigenvector and PageRank (section 30). Realm is the Meadows level an intervention at that element would act on; an Activity that sits inside a detected feedback loop is placed in Feedbacks rather than Design, so two Activities can differ (section 32). ALC sums the signed strength of every loop the element sits in: positive is amplifying, negative is damping, zero means it is on no loop. It is not on the same scale as the leverage score beside it.
 
 **Caveats.** When the model has more feedback loops than the detection limit, the ALC column is hidden and a line explains why: a score summed over a partial loop set is not reproducible.
 
@@ -265,7 +265,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 ![Factor Quadrant](docs/screenshots/quadrant.png)
 
-**Purpose.** Vester's influence × dependence classification of every element (section 30).
+**Purpose.** Vester's influence × dependence classification of every element (section 31).
 
 **Controls.** "Cross-hair split": Mean or Median.
 
@@ -279,7 +279,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 ![Boolean & Laplacian](docs/screenshots/boolean.png)
 
-**Purpose.** Two structural stability views of the signed adjacency matrix (section 41).
+**Purpose.** Two structural stability views of the signed adjacency matrix (section 42).
 
 **Controls.** "Laplacian direction" (columns, in-degree, or rows, out-degree) and "Run analysis". There is no node-limit control: the limit is fixed and applies to the feedback core (below), not to the whole network.
 
@@ -293,7 +293,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Reading it.** The Laplacian spectrum characterises how perturbations spread; the algebraic connectivity is the second-smallest eigenvalue, zero when the graph is disconnected. Boolean attractors are the states or cycles the system settles into when every element is on or off and updates by the sign of its inputs. A large basin means many starting states end there. Several attractors mean the system can settle into alternative states depending on where it starts.
 
-**Caveats.** The 200-element message suggests Simplify Network, but that panel is preview-only (section 21); to analyse such a network you have to reduce the project in Edit Data. Results are marked stale after any edit until re-run.
+**Caveats.** The 200-element message suggests Simplify Network, but that panel is preview-only (section 22); to analyse such a network you have to reduce the project in Edit Data. Results are marked stale after any edit until re-run.
 
 ## 18. Dynamic Simulation
 
@@ -303,7 +303,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Controls.** "Simulation controls": "Iterations" (50 to 2000), "Initial state" (Zeros, Random Gaussian, Uniform 1.0), "Show loop dominance", "Seed (optional)", "Run simulation". "Monte Carlo controls": "Number of simulations", "Perturbation kind" (uniform ±20%, sign flip 10%, Gaussian σ = 0.1), seed, "Run Monte Carlo".
 
-**Outputs.** "Trajectories" plots every element over the iterations. With loop dominance on, the background is shaded by the loop that carries most of the activity at each step and a list of dominance shifts follows (section 39). "Final state" is a bar chart of the last iteration. "Monte Carlo" reports how many runs completed, a per-element table of mean, standard deviation and the 5th and 95th percentiles, and a grid of histograms.
+**Outputs.** "Trajectories" plots every element over the iterations. With loop dominance on, the background is shaded by the loop that carries most of the activity at each step and a list of dominance shifts follows (section 40). "Final state" is a bar chart of the last iteration. "Monte Carlo" reports how many runs completed, a per-element table of mean, standard deviation and the 5th and 95th percentiles, and a grid of histograms.
 
 ![Monte Carlo tab](docs/screenshots/simulation_montecarlo.png)
 
@@ -327,7 +327,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 ![Intervention](docs/screenshots/intervention.png)
 
-**Purpose.** Three what-if tools: remove elements and watch centrality shift, inject influence at one element and follow how far, how fast and with what sign it spreads (signed propagation, section 40), and ask a Bayesian belief network how likely a change at one element makes a change at another (section 44).
+**Purpose.** Three what-if tools: remove elements and watch centrality shift, inject influence at one element and follow how far, how fast and with what sign it spreads (signed propagation, section 41), and ask a Bayesian belief network how likely a change at one element makes a change at another (section 45).
 
 **Controls.** "Remove these nodes" (multi-select), "Metric", "Reset (no ablation)". In "Signed propagation": "Intervention (source)"; "Settings", a choice of three presets, "Interactive (1,000 tokens)" (the default), "Report (10,000 tokens)" and "Equal links, no decay (Donlan et al. 2026)"; "Advanced settings", collapsed, with "Steps" (2–20), "Decay per step" (0–1), "Stop chance per step" (0–0.5) and "Link choice" ("By link strength" or "Equal"); and "Run propagation". Choosing a preset sets the advanced controls; editing them afterwards shows "Settings: Custom" and keeps the preset's token count. Below a result: "Download propagation (CSV)" and "Estimate uncertainty". In "Bayesian inference (path set)": "From", "To", "Also high" and "Also low" (extra evidence on elements of the causal paths), "Query" (forward: the source is high; diagnostic: the target is high), "Link probabilities from rater posteriors", "Run inference".
 
@@ -337,9 +337,21 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Reading it.** Tokens leave the source along outgoing links, more often along stronger ones, flip sign on a negative link, and lose part of their weight at every step. "Reach" is the share of tokens that visited an element (0 to 1), "Median first step" how soon they got there, and the two shares how the weight that arrived splits into positive and negative. "Sign" is "+" or "-" only when the signed weight is clearly away from zero, and "~" otherwise. The random draw is fixed, so a run is reproducible, and runs from different intervention points share the same random numbers, which narrows but does not remove chance differences between them. The numbers are still estimates from random walks, though: small differences between elements can be sampling noise, which is why the Sign column rules "~" within noise. The uncertainty columns come from 200 versions of the network in which uncertain links drop out or flip: "Reached in % of variants" is how often the element is reached at all, and "Sign holds in %" how often it keeps the sign of the uncertainty run's own baseline (at most 1,000 tokens), which is the sign shown unless the Report preset's larger run rules otherwise, in which case the cell reads "—". Treat the result as a structural simulation under the stated settings, not a forecast or an effect size.
 
-**Caveats.** The propagation runs on the model with the removals above applied: a removed element is never reached, and a removed source reaches nothing. Any change to the model, the removals, the source or the settings clears the previous result and its uncertainty. The uncertainty run uses at most 1,000 tokens per version, so under the Report preset it is measured against its own 1,000-token run (section 40). The belief network covers only the acyclic paths between the two chosen elements, not the whole diagram, and needs the optional pgmpy package. Picking the same element as both high and low, or against the query preset, is a conflict: it is reported and nothing is computed.
+**Caveats.** The propagation runs on the model with the removals above applied: a removed element is never reached, and a removed source reaches nothing. Any change to the model, the removals, the source or the settings clears the previous result and its uncertainty. The uncertainty run uses at most 1,000 tokens per version, so under the Report preset it is measured against its own 1,000-token run (section 41). The belief network covers only the acyclic paths between the two chosen elements, not the whole diagram, and needs the optional pgmpy package. Picking the same element as both high and low, or against the query preset, is a conflict: it is reported and nothing is computed.
 
-## 21. Simplify Network
+## 21. Food Web
+
+**Purpose.** Find the trophic levels and the keystone species of the food-web part of a model: which species sit where in the chain from producers to top predators, and which ones the rest of the web leans on most.
+
+**Controls.** "Members" in the sidebar lists the MPF elements (marine processes and functioning); tick the ones that belong to the food web. "Select all MPF" ticks every MPF element and "Clear" unticks them all. Under "Feeding links", each connection between two members has a choice: blank, or "B eats A" in either direction (the prey is the species that is eaten, the predator the one that eats it). Where two members are joined by opposite two-way links, the panel suggests which one eats which; "Accept" on a suggestion marks that link and ticks both species as members. "Accept all" accepts every suggestion, and first lists the species it will add as members, which you confirm before anything changes.
+
+**Outputs.** A table with one row per member and these columns. "Trophic level" is 1 for a basal species (one with no prey), otherwise 1 plus the strength-weighted mean level of its prey; a species that eats itself counts that in its diet, and the cell shows "—" when the species has no feeding path down to a basal species. "Role" notes "Basal (no prey marked)" for a species that has predators but no prey marked: check that it really is a producer and not a link you have not marked yet. "K" is Jordán's keystone index, the sum of a bottom-up part (what the species gives to the web through its predators) and a top-down part (what it takes through its prey); the two parts are also shown. "Topological importance" counts how strongly the other members are tied to the species within three steps. "Impact" is the expected number of other members reached when a change at the species spreads by signed propagation; where two species eat each other, the two links combine into one net effect. "Negative share" is the part of that reach that arrives with a negative sign. The strongest rows are shaded. A chart places each member by trophic level, with arrows from prey to predator, and larger red dots for the top keystone and impact species. "Download CSV" saves the table with English column names and unrounded values.
+
+**Reading it.** When the feeding links form a loop (for example two species that eat each other), K is computed after removing the links that close the loop, and a note under the table says so. Levels and K describe the structure you marked, not measured biomass or flows. The Export Report panel adds a "Food web" section with the same table whenever at least one feeding link is marked.
+
+**Caveats.** Marking a link as feeding stores the mark in the project, and a model with marks is saved in a format that older SESPy versions warn about when they open it; unmarked models are saved as before and are unaffected. The panel needs at least one marked feeding link before it shows results.
+
+## 22. Simplify Network
 
 ![Simplify Network](docs/screenshots/simplify.png)
 
@@ -351,7 +363,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Caveats.** This panel is preview-only. Nothing is written back to the project and no other panel sees the reduction. To actually shrink a project, delete elements or connections in Edit Data.
 
-## 22. Import Data
+## 23. Import Data
 
 ![Import Data](docs/screenshots/import.png)
 
@@ -365,7 +377,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Caveats.** A `.json` uploaded here is read as QSEM, not as a SESPy project. To reopen a saved project use Load Project in the quick actions.
 
-## 23. Recent Projects
+## 24. Recent Projects
 
 ![Recent Projects](docs/screenshots/recent.png)
 
@@ -375,7 +387,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Caveats.** Only Load Project adds entries, and the path recorded is the browser upload's temporary copy, so entries can disappear when that copy is cleaned up. Save Project is a browser download and does not add an entry.
 
-## 24. Export Report
+## 25. Export Report
 
 ![Export Report](docs/screenshots/report.png)
 
@@ -387,7 +399,7 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 **Caveats.** PDF needs WeasyPrint installed (`pip install sespy[pdf]`); HTML and Word always work. The Regional Context section is in English in every language, as in the R app, and leaves out R's regional recommendation lines (planned with the report-preparation work). The report does not include stakeholders, the quadrant, Boolean or simulation results, or Behaviour Over Time series.
 
-## 25. Topbar: Feedback, About, Options, Help
+## 26. Topbar: Feedback, About, Options, Help
 
 **Feedback** opens a form with a message, a rating (how useful the tool is, 1–5, which helps the developers prioritise; a line under the slider says so) and a category, and lists the ten most recent entries. Entries are stored on the server.
 
@@ -403,55 +415,55 @@ The Countries step lists the countries the R app lists for the chosen sea, from 
 
 Each section says what the idea is, how SESPy computes it, where SESPy departs from the source, and how to read the number on screen.
 
-## 26. DAPSI(W)R(M) typing
+## 27. DAPSI(W)R(M) typing
 
-DAPSI(W)R(M) (Elliott, Burdon and Atkins, 2017) refines the older DPSIR chain for marine management. Drivers of basic human need require Activities, which exert Pressures, which change the State of the natural system (Marine Processes & Functioning in SESPy), which alters the Impacts on human Welfare (Ecosystem Services and Goods & Benefits), which call for Responses as Measures. SESPy uses the framework as a node typology: every element carries one of seven types, and several analyses partition the diagram by tier on that basis. Two partitions are in use, and they differ by design. The social-ecological fit metric (section 32) uses a two-way split: Pressures, Marine Processes & Functioning and Ecosystem Services are ecological; Drivers, Activities, Goods & Benefits and Responses are social; Measures is left out. The subsystem-module detection (section 37) and the governance diagnostics (sections 33 and 34) use a three-way split with the same ecological set, a social tier of Drivers, Activities and Goods & Benefits, and a governance tier of Responses and Measures. In the governance-gap test the pressures are the ecological targets that governance is expected to reach.
+DAPSI(W)R(M) (Elliott, Burdon and Atkins, 2017) refines the older DPSIR chain for marine management. Drivers of basic human need require Activities, which exert Pressures, which change the State of the natural system (Marine Processes & Functioning in SESPy), which alters the Impacts on human Welfare (Ecosystem Services and Goods & Benefits), which call for Responses as Measures. SESPy uses the framework as a node typology: every element carries one of seven types, and several analyses partition the diagram by tier on that basis. Two partitions are in use, and they differ by design. The social-ecological fit metric (section 33) uses a two-way split: Pressures, Marine Processes & Functioning and Ecosystem Services are ecological; Drivers, Activities, Goods & Benefits and Responses are social; Measures is left out. The subsystem-module detection (section 38) and the governance diagnostics (sections 34 and 35) use a three-way split with the same ecological set, a social tier of Drivers, Activities and Goods & Benefits, and a governance tier of Responses and Measures. In the governance-gap test the pressures are the ecological targets that governance is expected to reach.
 
-## 27. Causal loop diagrams
+## 28. Causal loop diagrams
 
 A CLD is a directed graph whose edges say "a change in A causes a change in B". SESPy stores four attributes on each edge. **Polarity** is + when B moves the same way as A and − when it moves the opposite way. **Strength** (weak, medium, strong) is a coarse weight used by the simulation and the simplifier. **Confidence** (1 to 5) records how sure the group is. **Delay** (immediate, short, long) records whether the effect lags. The diagram is qualitative: it has structure and sign but no calibrated equations, and every analysis in SESPy respects that limit. Signed, weighted edges of this kind are also the substance of fuzzy cognitive maps (Kosko, 1986), which is why a numeric edge weight in an imported workbook is mapped to a signed strength. The QSEM framework (Hulme, Radley and Brown, 2025) formalises structural analysis of exactly such diagrams, and SESPy's factor quadrant, multi-rater elicitation and `.qsem` import follow its conventions.
 
-## 28. Feedback loops and delay
+## 29. Feedback loops and delay
 
 A feedback loop is a directed cycle. Its polarity is the product of its edge polarities: an even number of negative edges gives a **reinforcing** loop, which amplifies change, and an odd number gives a **balancing** loop, which counteracts it. SESPy enumerates simple cycles up to a length bound and a count cap, then classifies each. A balancing loop that contains a delayed edge is additionally flagged **oscillation-prone**, the classic system-dynamics signature of overshoot when a correction arrives late (Sterman, 2000). The flag is structural. Whether oscillation actually occurs depends on gains and delay lengths the diagram does not contain, and the panel says so.
 
-## 29. Centrality and the leverage composite
+## 30. Centrality and the leverage composite
 
-Three centralities from network science are combined. **Betweenness** counts how often an element lies on shortest paths between others, so it finds brokers. **Eigenvector centrality** scores an element by the scores of its neighbours, so it finds elements embedded in influential clusters. **PageRank** is the stationary distribution of a random walk with restarts, so it finds elements that accumulate influence along directed paths. Each is standardised to a z-score across the whole diagram and the three are summed; the sum is the leverage score. The same composite, restricted to governance elements, is the actor-influence score in section 34, so the two panels agree by construction. Ratnayake et al. (2026) use degree, betweenness and eigenvector centrality in the same way to identify influential elements in a participatory social-ecological map.
+Three centralities from network science are combined. **Betweenness** counts how often an element lies on shortest paths between others, so it finds brokers. **Eigenvector centrality** scores an element by the scores of its neighbours, so it finds elements embedded in influential clusters. **PageRank** is the stationary distribution of a random walk with restarts, so it finds elements that accumulate influence along directed paths. Each is standardised to a z-score across the whole diagram and the three are summed; the sum is the leverage score. The same composite, restricted to governance elements, is the actor-influence score in section 35, so the two panels agree by construction. Ratnayake et al. (2026) use degree, betweenness and eigenvector centrality in the same way to identify influential elements in a participatory social-ecological map.
 
-## 30. Vester influence × dependence
+## 31. Vester influence × dependence
 
 Frederic Vester's sensitivity model classifies the variables of a system by their **active sum** (how much a variable influences the others, the row sum of the influence matrix) and **passive sum** (how much it is influenced, the column sum). Plotting one against the other and splitting at a cross-hair yields four classes. Active variables drive the system and are the best levers; critical variables are strongly connected in both directions and behave unpredictably when pushed; reactive variables are indicators; buffering variables are inert. SESPy weights each edge by its strength rank (weak 1, medium 2, strong 3) times its confidence (1 to 5), ignores sign, sums outgoing edges for influence and incoming edges for dependence, and offers a mean or median split. The median split is suggested when the influence distribution is hub-skewed, because one dominant element then drags the mean cross-hair away from the bulk of the points.
 
-## 31. Meadows realms and adjusted loop centrality
+## 32. Meadows realms and adjusted loop centrality
 
 Donella Meadows (1999) ranked twelve "places to intervene in a system" from shallow (parameters) to deep (the paradigm the system arises from). Abson et al. (2017) grouped them into four realms: **parameters**, **feedbacks**, **design** and **intent**. SESPy assigns a realm to each element from its DAPSI(W)R(M) type, with one structural refinement: Pressures, Ecosystem Services and Goods & Benefits are parameters; Marine Processes & Functioning is feedbacks; Activities and Responses are design, except that an Activity inside a detected feedback loop is promoted to feedbacks; Drivers are intent; Measures carries no realm. The realm column was added after García et al. (2026), and the loop-aware promotion after Geekiyanage et al. (2026) and Brons et al. (2026). This is an operationalisation motivated by those papers, not a method they publish, and the manual states it as such.
 
 **Adjusted loop centrality (ALC)** is named after Rozhkov, Zellner and Murphy (2025). The published formula was not reachable in full, so SESPy's version is a documented reconstruction: for each element, sum the signed gain of every detected feedback loop it lies on. A positive ALC means the element mostly sits in amplifying loops and a negative one in damping loops; zero means either that it is on no loop or that its amplifying and damping loops cancel. The paper's distinction between loops an element initiates and loops it merely reinforces is not implemented. Because ALC is a sum over loops, it is hidden when the loop enumeration hit its cap.
 
-## 32. Social-ecological fit
+## 33. Social-ecological fit
 
 Fang, Wang and Duan et al. (2026) evaluate whether the pattern of governance interactions matches the pattern of ecological interactions in a watershed. SESPy takes the simplest structural reading: partition elements into social and ecological subsystems by type and report the fraction of edges that cross the boundary. A higher fit means the diagram couples the two subsystems more densely. It says nothing about whether the coupling is the right one, which is what the next two diagnostics probe.
 
-## 33. Governance gap
+## 34. Governance gap
 
 Fraga, Defeo and Borthagaray et al. (2026) map governance gaps in a newly designated marine protected area by asking which ecological components no governance actor reaches. SESPy operationalises the idea as a directed coverage test. A **pressure** is covered when a governance element (Response or Measure) has a direct edge into it. The headline is the fraction of pressures left uncovered. A governance element with no directed path into the ecological subsystem at all is reported as an orphan. The test is over Pressures only because pooled or undirected variants scored a healthy demo model badly on topology alone.
 
-## 34. Governance actor influence and concentration
+## 35. Governance actor influence and concentration
 
-Senghor and Schlüter (2026) show, for two Senegalese fisheries, how hierarchical versus distributed power among governance actors shapes outcomes. SESPy's **actor influence** table is the leverage composite of section 29 restricted to governance elements, computed on the full diagram so cross-boundary influence counts, and sorted. The **concentration** verdict summarises the spread. Influence scores are turned into shares with a softmax, then Shannon entropy (normalised by its maximum), the Gini coefficient and the dominant actor's share are reported. Heredia, Chalcobsky and Fracchia (2026, preprint) tie polycentric governance, several actors of comparable weight, to four decades of resilience at Península Valdés; the verdict sentence reads "distributed" when normalised entropy is at least 0.5 as displayed, else "concentrated in <actor>". Softmax was chosen over min-shifted normalisation because the latter pins the weakest actor's share to zero and would call every two-actor model fully concentrated.
+Senghor and Schlüter (2026) show, for two Senegalese fisheries, how hierarchical versus distributed power among governance actors shapes outcomes. SESPy's **actor influence** table is the leverage composite of section 30 restricted to governance elements, computed on the full diagram so cross-boundary influence counts, and sorted. The **concentration** verdict summarises the spread. Influence scores are turned into shares with a softmax, then Shannon entropy (normalised by its maximum), the Gini coefficient and the dominant actor's share are reported. Heredia, Chalcobsky and Fracchia (2026, preprint) tie polycentric governance, several actors of comparable weight, to four decades of resilience at Península Valdés; the verdict sentence reads "distributed" when normalised entropy is at least 0.5 as displayed, else "concentrated in <actor>". Softmax was chosen over min-shifted normalisation because the latter pins the weakest actor's share to zero and would call every two-actor model fully concentrated.
 
-## 35. Cascade vulnerability and the KL early warning
+## 36. Cascade vulnerability and the KL early warning
 
 Liu, Li and Zhao et al. (2026) remove nodes from a land-use transition network in order of importance and show that ecological vulnerability responds non-linearly, with thresholds. SESPy removes elements in descending leverage order, up to twenty removals, and tracks, after each removal, the largest weakly connected component as a fraction of the original element count and the number of surviving feedback loops. The **cascade threshold node** is the removal that caused the largest single-step drop in connectivity. Both it and the early-warning node are chosen among the removals actually made, and the caption states how many of the elements were removed.
 
 Kraehling (2026, preprint) proposes an earlier signal: the Kullback–Leibler divergence between successive degree distributions accelerates before connectivity collapses. SESPy computes a smoothed divergence at each step and names the **early-warning node** as the first step whose divergence exceeds twice the median of all earlier steps, with at least two earlier steps required. One limitation must be stated plainly. The rule cannot fire before step 3, and removal runs in descending leverage order, so on hub-shaped models the connectivity collapse is step 1 and the departure can only follow it. On the sample the threshold is step 1 and the departure is step 7. The panel prints both step numbers so a post-threshold departure is never mistaken for a precursor; the signal earns its name when the collapse comes late in the removal order.
 
-## 36. Causal paths
+## 37. Causal paths
 
 Benito, Aguilar and Ramírez (2026) explain fuzzy cognitive maps by tracing causal chains and their temporal evolution. SESPy implements the static layer: all simple directed paths from one element to another, bounded in length and count, each annotated with its compound polarity, the product of its edge polarities. Counting positive, negative and ambiguous paths answers "how does A influence B, and do the routes agree?". The temporal layer of the paper is out of scope. The panel enumerates paths of up to 8 links and stops after 100.
 
-**Score.** Each path gets score = (product of its link weights) × e^(−0.2 × (links − 1)), with weak 0.30, medium 0.55 and strong 0.80 (the link weights of the belief network in section 44; a link with no or an unknown strength counts as medium). A single strong link scores 0.80, and every extra link costs a factor of e^(−0.2) ≈ 0.82 on top of its own weight. Paths are listed by score, highest first; equal scores fall back to fewer links, then to the element ids. The score ranks structural routes by how strong and short they are; it is not an effect size and does not predict how much the target changes.
+**Score.** Each path gets score = (product of its link weights) × e^(−0.2 × (links − 1)), with weak 0.30, medium 0.55 and strong 0.80 (the link weights of the belief network in section 45; a link with no or an unknown strength counts as medium). A single strong link scores 0.80, and every extra link costs a factor of e^(−0.2) ≈ 0.82 on top of its own weight. Paths are listed by score, highest first; equal scores fall back to fewer links, then to the element ids. The score ranks structural routes by how strong and short they are; it is not an effect size and does not predict how much the target changes.
 
 **Weakest link, delays and confidence.** For every path the table names the weakest link (the lowest strength; ties go to the lowest confidence, then to the link nearest the source), with its strength and confidence. "Delays" counts the path's links by delay level: immediate, short and long. An empty delay, 0 or a "no delay" word such as none, no, n/a, instant, now or - counts as immediate, any other number or free text as short, and only a stored "long" counts as long. "Min. confidence" is the lowest link confidence on the path (1–5; a missing value counts as 3). When two connections join the same pair of elements, the last one supplies polarity, strength, confidence and delay together.
 
@@ -461,53 +473,53 @@ Benito, Aguilar and Ramírez (2026) explain fuzzy cognitive maps by tracing caus
 
 **CSV export.** "Download paths (CSV)" saves causal_paths.csv with one row per path in ranked order and the columns rank, path_ids, path_labels, polarity, length, score, bottleneck_source, bottleneck_target, bottleneck_strength, bottleneck_confidence, delay_immediate, delay_short, delay_long, min_confidence and truncated. Paths are written with " > " between elements, scores are unrounded, and a text cell that starts with a formula character (=, +, -, @, tab or carriage return) is prefixed with a single quote so a spreadsheet does not run it.
 
-## 37. SES subsystem modules (hypermodules)
+## 38. SES subsystem modules (hypermodules)
 
 Pinheiro, Peralta and Lewinsohn (2026) formalise **hypermodules** in tripartite ecological networks: cohesive groups of species that co-cluster across two or more interlinked bipartite networks. A DAPSI(W)R(M) diagram is also multipartite, with ecological, social and governance tiers. SESPy builds the three bipartite tier-pair projections, runs community detection on each, links modules from different projections when they share hinge-tier elements, and reports each connected group of linked modules as one subsystem module whose members are the union of the linked modules' elements, together with a hypermodularity score (the share of typed elements that belong to one). The procedure is a reconstruction rather than a re-implementation: the published algorithm was not reachable in full, congruence works through hinge-tier elements because a cross-tier pair co-occurs in exactly one projection, and the threshold is size-aware because a flat threshold cannot fire on chain-shaped models. Every way a model can yield zero modules has its own explanation on screen.
 
-## 38. Uncertainty scoring (D2D)
+## 39. Uncertainty scoring (D2D)
 
 Uleman, Crielaard and Elsenburg et al. (2026) propose Diagrams-to-Dynamics: rather than trust one CLD, sample many plausible variants and ask which conclusions survive. SESPy's Monte Carlo option, offered on the Loop Analysis and Leverage Points panels, drops edges and flips signs at random for a chosen number of samples and recomputes. The probability that an edge is dropped, or kept but flipped, falls with its confidence: 0.5 times (5 minus confidence) over 4, so a confidence-5 edge is never perturbed and a confidence-1 edge is perturbed half the time. For each element it reports a 95% interval of the leverage score and an "unstable" flag when that interval straddles zero; for each loop it reports the probability that the loop exists at all and the probabilities of it being reinforcing or balancing, with a "contested" flag when neither dominates. Read a narrow interval as a robust conclusion and a contested loop as one whose behaviour depends on links the group is unsure about.
 
-## 39. Loop dominance over time
+## 40. Loop dominance over time
 
 Which feedback loop governs the behaviour at a given moment is the classic question of loop-dominance analysis (Ford, 1999; Schoenberg, Davidsen and Eberlein, 2020). Nguyen, Dinh and Tran (2026) and Imtihan, Edinov and Suhaemi (2026) both use shifts in loop dominance to explain transitions in qualitative CLDs. SESPy attributes activity in the linear simulation to loops: at each iteration, each loop's raw activity is the absolute product of its edge weights times the mean absolute state of its nodes, its share is that activity relative to all loops (self-loops are excluded), and the dominant loop is the one with the largest share. A dominance shift is reported when the leading loop changes and holds for several steps. The overlay is explicitly an attribution on one run from one initial state, not a proof that the loop causes the behaviour.
 
-## 40. Signed propagation
+## 41. Signed propagation
 
-Donlan, Arteaga-Bengoa and Carrasco (2026, preprint) evaluate interventions in small-scale fisheries by releasing tokens at an intervention node and letting them random-walk through the CLD. SESPy's earlier token diffusion did the same: each token took a uniformly random outgoing link, stopped only at a dead end, and every revisit counted again, so loops inflated the totals, and its intervals measured only the noise of the random draw. Signed propagation follows the development concept note *Causal Pathways and Dynamic Propagation for a Marine Intervention* (November 2026, unpublished). It asks three questions: how likely the influence of an intervention is to reach each element, how soon it gets there, and with what sign, with links weighted by strength and the influence fading along the way. Its uncertainty comes from doubt about the map itself, not from the random draw. Causal paths (section 36) explain why an effect is possible; propagation shows how broadly and how fast influence may spread under stated assumptions. It is a structural simulation, not a forecast, and its numbers are not effect sizes.
+Donlan, Arteaga-Bengoa and Carrasco (2026, preprint) evaluate interventions in small-scale fisheries by releasing tokens at an intervention node and letting them random-walk through the CLD. SESPy's earlier token diffusion did the same: each token took a uniformly random outgoing link, stopped only at a dead end, and every revisit counted again, so loops inflated the totals, and its intervals measured only the noise of the random draw. Signed propagation follows the development concept note *Causal Pathways and Dynamic Propagation for a Marine Intervention* (November 2026, unpublished). It asks three questions: how likely the influence of an intervention is to reach each element, how soon it gets there, and with what sign, with links weighted by strength and the influence fading along the way. Its uncertainty comes from doubt about the map itself, not from the random draw. Causal paths (section 37) explain why an effect is possible; propagation shows how broadly and how fast influence may spread under stated assumptions. It is a structural simulation, not a forecast, and its numbers are not effect sizes.
 
-**The walk.** Every token starts at the chosen element with sign + and weight 1. At each step, every token still moving does the following, in order. It moves along one outgoing link, chosen with probability proportional to the link's weight: weak 0.30, medium 0.55, strong 0.80, the weights of section 36 ("By link strength"), or all links alike ("Equal"). A link with no or an unknown strength counts as medium, and the panel says how many did. It multiplies its sign by the link's sign, so a negative link flips it. It keeps the share "Decay per step" of its weight; the rest is counted as decayed. It deposits its remaining weight at the element it reached, as positive or negative mass by its sign; every arrival deposits, so a loop counts again, but each pass carries less weight. Then it stops with the probability "Stop chance per step", and a token that has not stopped at an element with no outgoing links is absorbed there. Tokens still moving after the last step are reported as such. When two connections join the same pair of elements the last one counts, and self-loops are skipped. The random stream is fixed (seed 0), so a run is reproducible; runs from different intervention points share it, which narrows but does not remove chance differences between them.
+**The walk.** Every token starts at the chosen element with sign + and weight 1. At each step, every token still moving does the following, in order. It moves along one outgoing link, chosen with probability proportional to the link's weight: weak 0.30, medium 0.55, strong 0.80, the weights of section 37 ("By link strength"), or all links alike ("Equal"). A link with no or an unknown strength counts as medium, and the panel says how many did. It multiplies its sign by the link's sign, so a negative link flips it. It keeps the share "Decay per step" of its weight; the rest is counted as decayed. It deposits its remaining weight at the element it reached, as positive or negative mass by its sign; every arrival deposits, so a loop counts again, but each pass carries less weight. Then it stops with the probability "Stop chance per step", and a token that has not stopped at an element with no outgoing links is absorbed there. Tokens still moving after the last step are reported as such. When two connections join the same pair of elements the last one counts, and self-loops are skipped. The random stream is fixed (seed 0), so a run is reproducible; runs from different intervention points share it, which narrows but does not remove chance differences between them.
 
 **Presets.** "Interactive (1,000 tokens)": 8 steps, decay 0.8, stop chance 0.15, links by strength. "Report (10,000 tokens)": the same with ten times as many tokens, for a steadier table. "Equal links, no decay (Donlan et al. 2026)": 1,000 tokens, 8 steps, decay 1, stop chance 0 and equal link choice, the walk of the earlier token diffusion, reported in the new columns. It is the same kind of walk, not a draw-for-draw reproduction of the earlier numbers.
 
 **The table.** One row per element other than the source that at least one token reached, most-reached first. "Reach" is the share of tokens that visited the element at least once (0 to 1). "Median first step" is the median step of the first visit among those tokens (the lower middle value when the count is even). "+ share" and "− share" split the mass deposited at the element into its positive and negative parts; they read "—" when no mass arrived, as with decay 0. "Net mass" is positive minus negative mass per injected token. "Sign" applies a noise rule so that a balanced element is not labelled by chance: the tokens are split into 20 batches, and the sign is "+" or "-" only when the batch means of the signed mass differ from zero at the 95% level (Student's t), and "~" otherwise. The line above the table accounts for all the injected weight: the shares decayed, stopped, absorbed at dead ends and still moving after the last step add up to 100% (up to rounding).
 
-**Uncertainty.** "Estimate uncertainty" runs 200 perturbed versions of the network (seed 0) in the background, with the same rule as the path robustness check (section 36): every link may drop out with probability 0.5 × (5 − confidence)/4, and a link that stays may flip its sign with the same probability, so a confidence-5 link is never perturbed. A link with no confidence counts as 3, and the panel says how many did. Each version repeats the walk with the same settings and the same random stream, so a version whose map did not change reproduces the run exactly. "Reached in % of variants" is the share of versions in which the element is reached at all. "Sign holds in %" is the share in which the element's own sign, by the same noise rule, equals the sign of the uncertainty run's own baseline (at most 1,000 tokens, see below); a version in which the element is "~", unreached or of the opposite sign counts as not held, so the column is conservative. It reads "—, balanced" when that baseline sign is "~" and the table's is too. High shares mark conclusions that survive doubt about the links; low shares mark conclusions that depend on links the group is unsure about. Elements reached only in some versions are not listed.
+**Uncertainty.** "Estimate uncertainty" runs 200 perturbed versions of the network (seed 0) in the background, with the same rule as the path robustness check (section 37): every link may drop out with probability 0.5 × (5 − confidence)/4, and a link that stays may flip its sign with the same probability, so a confidence-5 link is never perturbed. A link with no confidence counts as 3, and the panel says how many did. Each version repeats the walk with the same settings and the same random stream, so a version whose map did not change reproduces the run exactly. "Reached in % of variants" is the share of versions in which the element is reached at all. "Sign holds in %" is the share in which the element's own sign, by the same noise rule, equals the sign of the uncertainty run's own baseline (at most 1,000 tokens, see below); a version in which the element is "~", unreached or of the opposite sign counts as not held, so the column is conservative. It reads "—, balanced" when that baseline sign is "~" and the table's is too. High shares mark conclusions that survive doubt about the links; low shares mark conclusions that depend on links the group is unsure about. Elements reached only in some versions are not listed.
 
 **The 1,000-token cap.** The uncertainty run uses at most 1,000 tokens per version, to keep it within its time budget. Under the Report preset it therefore compares the versions with its own 1,000-token run, not with the 10,000-token table, and a caption says so. A table row that the 1,000-token run did not reach reads "—, rarely reached". When the 1,000-token run's sign for a row differs from the table's, which can happen under the Report preset (for example the shorter run rules "~" where the table shows "+"), the share would describe a different sign, so the "Sign holds in %" cell reads "—".
 
-**CSV export.** "Download propagation (CSV)" saves propagation.csv. Leading rows starting with "#" give the parameters: source, steps, tokens, decay, stop chance, link choice and seed, plus the uncertainty run's versions, base, flip mode, strength draw, tokens and seed once it has been computed. Then comes one row per table row with the unrounded columns id, label, reach_probability, first_arrival_min, first_arrival_q50, positive_mass, negative_mass, signed_mass_mean, positive_share, negative_share and net_sign. After an uncertainty run the CSV adds reached_share and sign_holds_share and the 5th, 50th and 95th percentiles over the versions of reach and signed mass (reach_q05 to signed_mass_q95, with unreached versions counted as 0) and uncertainty_net_sign, the sign of the uncertainty run's own baseline that sign_holds_share is measured against. Those ranges are in the CSV only: on small models a single uncertain link can cut an element off in many versions, so the 5th percentile is often 0 and the range would read "0 to something" everywhere. Text cells get the same formula guard as the paths CSV (section 36). The library keeps the earlier `token_diffusion` function unchanged for scripts.
+**CSV export.** "Download propagation (CSV)" saves propagation.csv. Leading rows starting with "#" give the parameters: source, steps, tokens, decay, stop chance, link choice and seed, plus the uncertainty run's versions, base, flip mode, strength draw, tokens and seed once it has been computed. Then comes one row per table row with the unrounded columns id, label, reach_probability, first_arrival_min, first_arrival_q50, positive_mass, negative_mass, signed_mass_mean, positive_share, negative_share and net_sign. After an uncertainty run the CSV adds reached_share and sign_holds_share and the 5th, 50th and 95th percentiles over the versions of reach and signed mass (reach_q05 to signed_mass_q95, with unreached versions counted as 0) and uncertainty_net_sign, the sign of the uncertainty run's own baseline that sign_holds_share is measured against. Those ranges are in the CSV only: on small models a single uncertain link can cut an element off in many versions, so the 5th percentile is often 0 and the range would read "0 to something" everywhere. Text cells get the same formula guard as the paths CSV (section 37). The library keeps the earlier `token_diffusion` function unchanged for scripts.
 
-## 41. Laplacian stability and Boolean attractors
+## 42. Laplacian stability and Boolean attractors
 
 Two views from dynamical systems, ported from the R toolbox. SESPy builds the **graph Laplacian** from the magnitudes of the weighted adjacency matrix, in the chosen direction; signs are dropped for this view but still drive the Boolean rules. Its spectrum is summarised as the spectral radius, the largest eigenvalue modulus, which bounds how fast perturbations can grow, and the algebraic connectivity, the real part of the second-smallest eigenvalue. For an undirected graph the latter is zero exactly when the graph is disconnected; for the directed Laplacian used here it is a heuristic of how well connected the diagram is. A coarse stability class is derived from both. A **Boolean network** treats each element as on or off and updates it by the sign of its weighted inputs; the attractors are the fixed points or cycles that every one of the 2^N starting states ends in, and a basin is the set of states that end in one attractor. Only the feedback core, the elements on a loop or between loops, decides the attractors: elements upstream of every loop settle to a constant pattern and read-outs follow the core. SESPy searches all on/off states of the core exhaustively, which is exact for cores of up to 20 elements, and samples whole-network trajectories from random starts above that (section 17).
 
-## 42. Multi-rater consensus and contested edges
+## 43. Multi-rater consensus and contested edges
 
 QSEM elicitation (Hulme, Radley and Brown, 2025) has several participants rate each connection independently. SESPy stores one rating per rater per connection, aggregates them into a consensus polarity and strength, and flags a connection as **contested** when the raters disagree on its sign. Contested edges are drawn thick with a warning marker on the diagram, propagate a warning into any loop they belong to, and are listed in their own view on the Rate Connections panel. A blind mode hides other raters' answers while a participant rates.
 
-## 43. Stakeholder power × interest
+## 44. Stakeholder power × interest
 
 The Stakeholders panel follows the MarineSABRES participatory-information management approach. Each stakeholder carries a power level and an interest level (Low, Medium, High); plotting them yields the four familiar engagement classes (key players to manage closely, keep satisfied, keep informed, monitor), with Medium counted on the high side of the cross-hair. Engagement activities and communications are logged by hand on the panel's own tabs; the class is a guide to what to plan, not something the panel plans for you.
 
-## 44. Bayesian options: rater posteriors and the path-set belief network
+## 45. Bayesian options: rater posteriors and the path-set belief network
 
 Both are opt-in and neither writes to the stored consensus.
 
-**Rater posteriors.** Each rating of a connection is treated as a partial observation weighted by the rater's confidence (confidence 5 counts as one observation, confidence 1 as a fifth). The sign gets a Beta(1,1) prior updated by the weighted counts of "+" and "−" ratings; the panel shows the posterior probability of a positive sign with its 95% credible interval. The strength gets a Dirichlet(1,1,1) prior over weak, medium and strong; the panel shows the most probable strength and its posterior mean. A connection is contested under this view when raters disagree on the sign and the credible interval still straddles 0.5; a unanimous edge is never marked contested, however few its raters, and a lone dissenter among many is discounted. With the flat prior a unanimous edge never reaches certainty: three confidence-5 raters still leave a one-in-five chance the sign is wrong, and that residual shrinks as raters accumulate. On the Loop Analysis panel the Monte Carlo option can flip each edge with the posterior probability that its stored sign is wrong, instead of the confidence heuristic of section 38; an edge whose stored majority sign disagrees with the confidence-weighted posterior therefore flips more often than not, and edges nobody has rated keep the heuristic.
+**Rater posteriors.** Each rating of a connection is treated as a partial observation weighted by the rater's confidence (confidence 5 counts as one observation, confidence 1 as a fifth). The sign gets a Beta(1,1) prior updated by the weighted counts of "+" and "−" ratings; the panel shows the posterior probability of a positive sign with its 95% credible interval. The strength gets a Dirichlet(1,1,1) prior over weak, medium and strong; the panel shows the most probable strength and its posterior mean. A connection is contested under this view when raters disagree on the sign and the credible interval still straddles 0.5; a unanimous edge is never marked contested, however few its raters, and a lone dissenter among many is discounted. With the flat prior a unanimous edge never reaches certainty: three confidence-5 raters still leave a one-in-five chance the sign is wrong, and that residual shrinks as raters accumulate. On the Loop Analysis panel the Monte Carlo option can flip each edge with the posterior probability that its stored sign is wrong, instead of the confidence heuristic of section 39; an edge whose stored majority sign disagrees with the confidence-weighted posterior therefore flips more often than not, and edges nobody has rated keep the heuristic.
 
-**Path-set belief network.** A belief network must be acyclic, and a causal loop diagram is not. SESPy therefore builds one per question: for a chosen source and target it takes the simple causal paths between them (section 36), unions them, and if the union still contains a cycle removes the weakest link on it, says so, and counts only the paths left intact. Inference is exact but the engine is loaded on first use, so the first run in a session can take up to a minute. Every element on the paths becomes a binary node (low, high). Its probability of being high given its parents follows a noisy-OR: each parent that is "active" (high through a positive link, or low through a negative one) independently pushes the child high with a link probability derived from strength and confidence (weak 0.30, medium 0.55, strong 0.80 at confidence 5, halved at confidence 1), and a leak of 0.05 stands for everything outside the paths. Inference is exact (variable elimination), so the answer is reproducible. A forward query fixes the source high and reads the change everywhere downstream; a diagnostic query fixes the target high and asks how likely that makes the source. Read the change against the baseline: the baseline is the marginal with nothing observed, so a small change on a strongly connected element is still a real signal. With "Link probabilities from rater posteriors" on, a link that has ratings takes its sign probability and its expected strength from the rater posteriors of the paragraph above, and the sign is marginalised inside the noisy-OR: a parent pushes its child with the link strength times the probability that the link points that way. A link whose raters split evenly therefore carries no information at all rather than half as much, and because every uncertain link also feeds its child a little regardless of the parent's state, baselines under this option are not comparable with the stored-value baselines. With few raters the expected strength is pulled toward the middle value (about 0.55), so a stored strong link becomes weaker and a stored weak one stronger, until ratings accumulate. Links nobody has rated keep the stored values, the summary says how many links were rated, and in the per-route table the polarity column is still the diagram's sign while the change is the inference's.
+**Path-set belief network.** A belief network must be acyclic, and a causal loop diagram is not. SESPy therefore builds one per question: for a chosen source and target it takes the simple causal paths between them (section 37), unions them, and if the union still contains a cycle removes the weakest link on it, says so, and counts only the paths left intact. Inference is exact but the engine is loaded on first use, so the first run in a session can take up to a minute. Every element on the paths becomes a binary node (low, high). Its probability of being high given its parents follows a noisy-OR: each parent that is "active" (high through a positive link, or low through a negative one) independently pushes the child high with a link probability derived from strength and confidence (weak 0.30, medium 0.55, strong 0.80 at confidence 5, halved at confidence 1), and a leak of 0.05 stands for everything outside the paths. Inference is exact (variable elimination), so the answer is reproducible. A forward query fixes the source high and reads the change everywhere downstream; a diagnostic query fixes the target high and asks how likely that makes the source. Read the change against the baseline: the baseline is the marginal with nothing observed, so a small change on a strongly connected element is still a real signal. With "Link probabilities from rater posteriors" on, a link that has ratings takes its sign probability and its expected strength from the rater posteriors of the paragraph above, and the sign is marginalised inside the noisy-OR: a parent pushes its child with the link strength times the probability that the link points that way. A link whose raters split evenly therefore carries no information at all rather than half as much, and because every uncertain link also feeds its child a little regardless of the parent's state, baselines under this option are not comparable with the stored-value baselines. With few raters the expected strength is pulled toward the middle value (about 0.55), so a stored strong link becomes weaker and a stored weak one stronger, until ratings accumulate. Links nobody has rated keep the stored values, the summary says how many links were rated, and in the per-route table the polarity column is still the diagram's sign while the change is the inference's.
 
 **Extra evidence.** Besides the preset (source high or target high) any other element on the paths can be fixed high or low. The evidence is merged into one query: an element outside the paths is ignored and listed as such, and an element picked as both high and low, or against the preset, is a conflict that blocks the run. The summary names the focus element (the target, or the source when the target is fixed); with both fixed there is no focus and no per-route table.
 
@@ -519,7 +531,7 @@ Both are opt-in and neither writes to the stored consensus.
 
 Bibliographic details were verified against the scite index on 2026-09-05. Preprints are marked; they have not been peer reviewed.
 
-## 45. Foundations
+## 46. Foundations
 
 - Abson, D. J., Fischer, J., Leventon, J., et al. (2017). Leverage points for sustainability transformation. *Ambio*, 46(1), 30–39. https://doi.org/10.1007/s13280-016-0800-y
 - Elliott, M., Burdon, D., & Atkins, J. P. (2017). "And DPSIR begat DAPSI(W)R(M)!" A unifying framework for marine environmental management. *Marine Pollution Bulletin*, 118(1–2), 27–40. https://doi.org/10.1016/j.marpolbul.2017.03.049
@@ -531,7 +543,7 @@ Bibliographic details were verified against the scite index on 2026-09-05. Prepr
 - Sterman, J. D. (2000). *Business Dynamics: Systems Thinking and Modeling for a Complex World*. Irwin/McGraw-Hill, Boston. (Book; no DOI.)
 - Vester, F. (2007). *The Art of Interconnected Thinking: Ideas and Tools for a New Approach to Tackling Complexity*. MCB Verlag, Munich. (Book; no DOI.)
 
-## 46. Literature that shaped v1.0 to v1.7
+## 47. Literature that shaped v1.0 to v1.7
 
 Listed by the SESPy feature each paper informed, with the release that shipped it.
 
@@ -582,7 +594,7 @@ Listed by the SESPy feature each paper informed, with the release that shipped i
 - **Leverage score** — the sum of standardised betweenness, eigenvector and PageRank.
 - **Realm** — the Meadows level (parameters, feedbacks, design, intent) an intervention at an element would act on.
 - **Reinforcing loop** — a feedback loop with an even number of negative links; it amplifies change.
-- **Token** — a unit of influence that walks through the diagram in signed propagation (section 40).
+- **Token** — a unit of influence that walks through the diagram in signed propagation (section 41).
 
 ## D. Known limitations
 
