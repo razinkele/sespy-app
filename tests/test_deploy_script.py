@@ -495,9 +495,11 @@ def test_recovers_cutover_logs_left_in_incoming(fake):
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == payload
     assert not (fake.app / "sespy" / "logs").exists()
     assert not (fake.app / "sespy_app.incoming").exists()
-    prologue = [c for c in fake.calls("ssh") if "rescue_logs sespy_app.incoming" in c]
+    # The swap's undo path also names rescue_logs; only step 3 clears all four.
+    prologue = [c for c in fake.calls("ssh")
+                if "rm -rf sespy_app.old sespy_app.incoming sespy.old sespy.incoming" in c]
     assert len(prologue) == 1
-    assert "rm -rf sespy_app.old sespy_app.incoming sespy.old sespy.incoming" in prologue[0]
+    assert "rescue_logs sespy_app.incoming" in prologue[0]
 
 
 def test_recovers_pre_cutover_logs_left_in_incoming(fake):
@@ -855,6 +857,55 @@ def test_failing_swap_step_aborts(fake):
     assert (fake.app / "app.py").read_text() == "print('old app')\n", "app.py replaced by a failed swap"
     assert not (fake.app / "restart.txt").exists()
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+
+
+def _worker_recreates(pkg: str) -> str:
+    """Remote prelude: right after the swap renames PKG to PKG.old, a worker
+    writes feedback and recreates a non-empty PKG/logs, so the pair's second
+    rename (mv -T PKG.incoming PKG) fails for real (razinkele/SESPy#37)."""
+    return f'''mv() {{
+  command mv "$@" || return
+  if [ "$*" = "-T {pkg} {pkg}.old" ]; then
+    mkdir -p {pkg}/logs && printf WORKER > {pkg}/logs/feedback.db
+  fi
+}}'''
+
+
+def _old_release(fake: Fake) -> None:
+    fake.new_layout(db=b"DB")
+    fake.put("app.py", "print('old app')\n")
+    fake.put("sespy/old_lib.py", "OLD")
+    fake.put("sespy_app/old_app.py", "OLD")
+
+
+def _assert_old_release_back(fake: Fake) -> None:
+    assert (fake.app / "sespy_app" / "old_app.py").exists(), "old sespy_app not restored"
+    assert "0.9.0" in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy" / "old_lib.py").exists(), "old sespy not restored"
+    assert "1.17.9" in (fake.app / "sespy" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+    assert (fake.app / "app.py").read_text() == "print('old app')\n"
+    assert not (fake.app / "restart.txt").exists()
+    rescued = _rescued(fake)
+    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"WORKER", rescued
+
+
+@pytest.mark.parametrize("pkg", ["sespy", "sespy_app"])
+def test_failed_second_rename_restores_previous_release(fake, pkg):
+    """A pair's second rename fails (a worker recreated PKG/logs): the swap
+    undoes both pairs, so the old app runs on the old library with the live
+    feedback store, and the worker's stray store is kept aside."""
+    _old_release(fake)
+    cp = fake.run(STUB_SSH_PRELUDE=_worker_recreates(pkg))
+    assert cp.returncode != 0
+    assert "the swap on" in fake.out and "previous release was restored" in fake.out, fake.out
+    _assert_old_release_back(fake)
+    # A plain rerun then completes the deploy from that state.
+    _ok(fake.run(), fake)
+    assert '__version__ = "1.0.0"' in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+    for leftover in ("sespy_app.old", "sespy_app.incoming", "sespy.old", "sespy.incoming"):
+        assert not (fake.app / leftover).exists(), leftover
 
 
 def test_settings_create_failure_still_restarts(fake):
