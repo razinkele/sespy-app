@@ -939,7 +939,15 @@ def _old_release(fake: Fake) -> None:
     fake.put("sespy_app/old_app.py", "OLD")
 
 
-def _assert_old_release_back(fake: Fake) -> None:
+# Remote prelude: the last step of swap_pairs (app.py) fails after both
+# package pairs went in, so the undo must take BOTH new packages back out.
+_APP_PY_RENAME_FAILS = """mv() {
+  if [ "$*" = "-f app.py.incoming app.py" ]; then echo "mv: injected failure" >&2; return 1; fi
+  command mv "$@"
+}"""
+
+
+def _assert_old_release_back(fake: Fake, worker_store: bool = True) -> None:
     assert (fake.app / "sespy_app" / "old_app.py").exists(), "old sespy_app not restored"
     assert "0.9.0" in (fake.app / "sespy_app" / "__init__.py").read_text()
     assert (fake.app / "sespy" / "old_lib.py").exists(), "old sespy not restored"
@@ -948,7 +956,10 @@ def _assert_old_release_back(fake: Fake) -> None:
     assert (fake.app / "app.py").read_text() == "print('old app')\n"
     assert not (fake.app / "restart.txt").exists()
     rescued = _rescued(fake)
-    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"WORKER", rescued
+    if worker_store:
+        assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"WORKER", rescued
+    else:
+        assert rescued == [], rescued
 
 
 @pytest.mark.parametrize("pkg", ["sespy", "sespy_app"])
@@ -967,6 +978,17 @@ def test_failed_second_rename_restores_previous_release(fake, pkg):
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
     for leftover in ("sespy_app.old", "sespy_app.incoming", "sespy.old", "sespy.incoming"):
         assert not (fake.app / leftover).exists(), leftover
+
+
+def test_failed_app_py_rename_restores_both_packages(fake):
+    _old_release(fake)
+    cp = fake.run(STUB_SSH_PRELUDE=_APP_PY_RENAME_FAILS)
+    assert cp.returncode != 0
+    assert "previous release was restored" in fake.out, fake.out
+    _assert_old_release_back(fake, worker_store=False)
+    _ok(fake.run(), fake)
+    assert '__version__ = "1.0.0"' in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
 
 
 def test_settings_create_failure_still_restarts(fake):

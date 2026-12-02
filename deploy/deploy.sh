@@ -400,7 +400,7 @@ else
           if [ "$ROLLBACK" = 1 ]; then
             echo "    ! WARNING: $what(continuing: --rollback)" >&2
           else
-            echo "!! $what. Rerun with DEPLOY_SUDO_TEST=1 (a real read as user shiny), or point SESPY_R_DATA_DIR at the real path. Aborting before upload (set SESPY_SKIP_LIVE_CHECK=\"<reason>\" to override)." >&2
+            echo "!! $what. Rerun with DEPLOY_SUDO_TEST=1 (a real read as user shiny; needs passwordless sudo -u shiny on the server, otherwise the stat check runs again), or point SESPY_R_DATA_DIR at the real path. Aborting before upload (set SESPY_SKIP_LIVE_CHECK=\"<reason>\" to override)." >&2
             exit 2
           fi
         fi
@@ -591,6 +591,7 @@ swap_rc=0
 ssh "$SERVER" "$REMOTE_RESCUE
 $REMOTE_RESTORE
 app_swapped=0
+lib_swapped=0
 swap_pairs() {
   if [ -d sespy_app/logs ]; then mv -T sespy_app/logs sespy_app.incoming/logs;
   elif [ -d sespy/logs ]; then mv -T sespy/logs sespy_app.incoming/logs; fi &&
@@ -599,9 +600,11 @@ swap_pairs() {
   app_swapped=1 &&
   if [ -e sespy ]; then mv -T sespy sespy.old; fi &&
   mv -T sespy.incoming sespy &&
+  lib_swapped=1 &&
   mv -f app.py.incoming app.py
 }
 undo_swap() {
+  if [ \"\$lib_swapped\" = 1 ]; then mv -T sespy sespy.incoming || return; fi
   if [ \"\$app_swapped\" = 1 ]; then mv -T sespy_app sespy_app.incoming || return; fi
   check_restore sespy_app && check_restore sespy &&
   restore_old sespy_app && restore_old sespy &&
