@@ -1,0 +1,21 @@
+{
+  "name": "Food web demo",
+  "elements": [
+    {"id": "P", "label": "Phytoplankton", "type": "Marine Processes & Functioning"},
+    {"id": "Z", "label": "Zooplankton", "type": "Marine Processes & Functioning"},
+    {"id": "F", "label": "Herring", "type": "Marine Processes & Functioning"},
+    {"id": "S", "label": "Seal", "type": "Marine Processes & Functioning"},
+    {"id": "D1", "label": "Nutrient loading", "type": "Drivers"},
+    {"id": "A1", "label": "Fishing", "type": "Activities"}
+  ],
+  "connections": [
+    {"source": "P", "target": "Z", "polarity": "+"},
+    {"source": "Z", "target": "P", "polarity": "-"},
+    {"source": "Z", "target": "F", "polarity": "+"},
+    {"source": "F", "target": "Z", "polarity": "-"},
+    {"source": "P", "target": "F", "polarity": "+"},
+    {"source": "F", "target": "P", "polarity": "-"},
+    {"source": "F", "target": "S", "polarity": "+"},
+    {"source": "S", "target": "F", "polarity": "-"}
+  ]
+}
