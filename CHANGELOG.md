@@ -17,7 +17,11 @@ A Food Web panel: trophic levels and keystone species.
 
 ### Changed
 - **Library pinned to `sespy` 1.22.0.**
-- Marking a feeding link saves the project in a newer format that older SESPy versions warn about when they open it. Models without marks are saved as before.
+- A model with any food-web mark (a ticked member or a feeding link) is saved in a newer format that older SESPy versions warn about when they open it. Models without marks are saved as before. To remove every mark, untick all members and set every feeding link to "—" (marks on an unticked member's links are kept: tick it again, set its links to "—", then Clear).
+
+### Known limitations
+- The Food Web results table cannot be sorted in this version; sort the CSV instead.
+- On a large web (about 60 members) the results take about 1.5 seconds to recompute after each edit.
 
 ## [1.3.3] — 2026-12-02
 
