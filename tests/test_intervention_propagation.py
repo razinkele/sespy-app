@@ -298,6 +298,7 @@ def test_preset_sets_advanced_controls(monkeypatch):
 
 
 def test_custom_note_only_when_sliders_differ_from_preset(monkeypatch):
+    monkeypatch.setattr(mod, "_PRESET_GRACE_S", 0.0)   # no grace: test the comparison
     monkeypatch.setattr(mod.ui, "update_slider", lambda id, **kw: None)
     monkeypatch.setattr(mod.ui, "update_radio_buttons", lambda id, **kw: None)
     with test_server(Harness().server, timeout_secs=90) as ts:
@@ -314,6 +315,23 @@ def test_custom_note_only_when_sliders_differ_from_preset(monkeypatch):
         # ... until they hold the equal preset's values.
         iv.set_inputs(prop_decay=1.0, prop_stop=0.0, prop_transition="equal")
         assert "Custom" not in _html(iv, "prop_preset_note")
+
+
+def test_custom_note_waits_for_sliders_after_preset_change(monkeypatch):
+    # The preset's slider updates make a browser round trip, so for a moment
+    # the new preset meets the old slider values. The note must not flash
+    # "Custom" then, but must appear if the sliders never follow.
+    monkeypatch.setattr(mod, "_PRESET_GRACE_S", 0.6)
+    monkeypatch.setattr(mod.ui, "update_slider", lambda id, **kw: None)
+    monkeypatch.setattr(mod.ui, "update_radio_buttons", lambda id, **kw: None)
+    with test_server(Harness().server, timeout_secs=90) as ts:
+        iv = _start(ts)
+        iv.set_inputs(prop_preset="equal")
+        assert "Custom" not in _html(iv, "prop_preset_note")
+        deadline = time.monotonic() + 10
+        while "Custom" not in _html(iv, "prop_preset_note") and time.monotonic() < deadline:
+            _pump(ts, 0.1)
+        assert "Custom" in _html(iv, "prop_preset_note")
 
 
 def test_input_change_while_running_drops_stale_result(gated_propagation):
