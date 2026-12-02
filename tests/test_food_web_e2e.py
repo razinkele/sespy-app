@@ -6,7 +6,9 @@ them guard bugs that only hit the FIRST event of a session:
 1. first mark: Select all, then mark ONE link — the results table must appear
    (the first `fw_feed_set` used to be swallowed by `ignore_init`);
 2. first Accept: one per-row Accept click must apply (same bug, `fw_accept`);
-3. load the demo model, Accept all (confirming the species list), read the
+3. two quick (back-to-back) ticks in Members must settle (the group used to re-render after
+   each of its own writes and echo values back forever);
+4. load the demo model, Accept all (confirming the species list), read the
    trophic levels and download the CSV.
 """
 import asyncio
@@ -79,6 +81,32 @@ async def first_accept_applies(browser):
     await page.context.close()
 
 
+async def two_quick_ticks_settle(browser):
+    page = await open_panel(browser)
+    await page.wait_for_timeout(1500)
+    await page.evaluate("""() => {
+        window.__renders = 0; window.__sent = 0;
+        $(document).on('shiny:value', e => {
+            if (e.name === 'food_web-fw_members_ui') window.__renders++; });
+        $(document).on('shiny:inputchanged', e => {
+            if (e.name === 'food_web-fw_members') window.__sent++; });
+    }""")
+    boxes = page.locator("#food_web-fw_members input[type=checkbox]")
+    # Back to back (each click takes a few tens of ms): the second tick lands
+    # while the server is still answering the first.
+    await boxes.nth(0).click(no_wait_after=True)
+    await boxes.nth(1).click(no_wait_after=True)
+    await page.wait_for_timeout(3000)
+    a = await page.evaluate("[window.__renders, window.__sent]")
+    await page.wait_for_timeout(2000)
+    b = await page.evaluate("[window.__renders, window.__sent]")
+    print(f"two ticks: [renders, inputs sent] at 3 s {a}, at 5 s {b}")
+    assert a == b, f"members group keeps re-rendering / echoing: {a} -> {b}"
+    assert await checked(page) == ["P", "Z"], await checked(page)
+    print("two ticks: settled with P and Z ticked")
+    await page.context.close()
+
+
 async def accept_all_levels_and_csv(browser):
     page = await open_panel(browser, downloads=True)
     # Suggestions come from the opposite two-way links; accept them all.
@@ -113,7 +141,7 @@ async def main():
         browser = await p.chromium.launch()
         failures = []
         for scenario in (first_mark_applies, first_accept_applies,
-                         accept_all_levels_and_csv):
+                         two_quick_ticks_settle, accept_all_levels_and_csv):
             try:
                 await scenario(browser)
             except AssertionError as e:

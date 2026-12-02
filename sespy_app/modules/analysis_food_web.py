@@ -4,10 +4,11 @@ Functioning (MPF) elements belong to the food web.
 Feeding part: one row per link between members (a select writes
 `Connection.feeding`), plus suggested links with Accept / Accept all.
 
-Members part: a checkbox group rendered from the model. A change writes
-`Element.food_web` back as a copy of the project (then `emit_isa_change()`),
-and only when a flag actually differs, so the re-render that follows an edit
-(which sends the same value back) does not emit again.
+Members part: a checkbox group rendered only when the MPF (id, label) list
+changes; other membership changes reach it through `update_checkbox_group`.
+A tick writes `Element.food_web` back as a copy of the project (then
+`emit_isa_change()`), and only when a flag actually differs, so the value the
+group sends back after an update does not emit again.
 """
 
 from __future__ import annotations
@@ -157,19 +158,54 @@ def analysis_food_web_server(
         return ({s["prey"] for s in suggestions}
                 | {s["predator"] for s in suggestions}) - have
 
+    # The Members group is rendered ONLY when the MPF (id, label) list changes,
+    # never after the panel's own writes: a re-render rebinds the group, which
+    # echoes its value back, and two quick ticks then chased each other
+    # forever. A calc would not do here (an invalidated calc invalidates its
+    # readers even when it recomputes an equal value, and `Value.set` dedupes
+    # by identity), so the key is a value written only when it differs.
+    def _mpf_key(isa: IsaData) -> tuple[tuple[str, str], ...]:
+        return tuple((el.id, el.label) for el in _mpf(isa))
+
+    with reactive.isolate():
+        mpf_key: reactive.Value[tuple] = reactive.value(
+            _mpf_key(project_data.get().isa_data))
+
+    @reactive.effect
+    def _track_mpf_key():
+        event_bus.isa_change.get()
+        key = _mpf_key(project_data.get().isa_data)
+        with reactive.isolate():
+            if key != mpf_key.get():
+                mpf_key.set(key)
+
     @output
     @render.ui
     def fw_members_ui():
-        event_bus.isa_change.get()
-        isa = project_data.get().isa_data
-        mpf = _mpf(isa)
-        if not mpf:
+        choices = mpf_key.get()
+        if not choices:
             return ui.p(t("food_web.no_mpf"), class_="text-muted")
+        with reactive.isolate():
+            selected = fw.members(project_data.get().isa_data)
         return ui.input_checkbox_group(
             "fw_members", None,
-            {el.id: f"{el.id} · {el.label}" for el in mpf},
-            selected=fw.members(isa),
+            {mid: f"{mid} · {label}" for mid, label in choices},
+            selected=selected,
         )
+
+    @reactive.effect
+    def _sync_members_group():
+        """Programmatic membership changes (Select all, Clear, Accept, project
+        load, Edit Data) reach the group in place. Only when the model differs
+        from what the group last sent, so the user's own ticks send nothing."""
+        event_bus.isa_change.get()
+        want = fw.members(project_data.get().isa_data)
+        with reactive.isolate():
+            if not mpf_key.get() or "fw_members" not in input:
+                return
+            have = input.fw_members() or ()
+        if set(have) != set(want):
+            ui.update_checkbox_group("fw_members", selected=want)
 
     @reactive.effect
     @reactive.event(input.fw_members, ignore_init=True)

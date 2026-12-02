@@ -126,6 +126,81 @@ def test_rerender_does_not_emit_again():
         assert _flagged(h) == ["P", "Z", "F", "S"]
 
 
+class _Spy:
+    """Counts Members renders and records `update_checkbox_group` calls."""
+
+    def __init__(self, monkeypatch):
+        self.renders = 0
+        self.updates: list[list[str]] = []
+        real = mod.ui.input_checkbox_group
+
+        def render(*a, **k):
+            self.renders += 1
+            return real(*a, **k)
+
+        monkeypatch.setattr(mod.ui, "input_checkbox_group", render)
+        monkeypatch.setattr(mod.ui, "update_checkbox_group",
+                            lambda id, **k: self.updates.append(list(k["selected"])))
+
+
+def test_own_ticks_do_not_rerender_group(monkeypatch):
+    spy = _Spy(monkeypatch)
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_members_ui")
+        n = spy.renders
+        scope.set_inputs(fw_members=[])
+        ts.flush()
+        scope.set_inputs(fw_members=["P"])
+        ts.flush()
+        scope.set_inputs(fw_members=["P", "Z"])
+        ts.flush()
+        assert _flagged(h) == ["P", "Z"]
+        assert spy.renders == n and spy.updates == []
+
+
+def test_programmatic_changes_update_group_in_place(monkeypatch):
+    spy = _Spy(monkeypatch)
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_members_ui")
+        n = spy.renders
+        scope.set_inputs(fw_members=[], fw_select_all=0, fw_clear=0)
+        ts.flush()
+        scope.set_inputs(fw_select_all=1)
+        ts.flush()
+        assert spy.updates == [["P", "Z", "F", "S"]]
+        scope.set_inputs(fw_members=["P", "Z", "F", "S"])   # the group echoes
+        ts.flush()
+        assert spy.updates == [["P", "Z", "F", "S"]]
+        scope.set_inputs(fw_clear=1)
+        ts.flush()
+        assert spy.updates[-1] == []
+        assert spy.renders == n
+
+
+def test_group_rerenders_when_mpf_list_changes(monkeypatch):
+    spy = _Spy(monkeypatch)
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_members_ui")
+        n = spy.renders
+        with reactive.isolate():
+            cur = h.project.get()
+            isa = cur.isa_data
+            h.project.set(cur.replace(isa_data=data_structure.IsaData(
+                elements=[dataclasses.replace(e, label="Grey seal")
+                          if e.id == "S" else e for e in isa.elements],
+                connections=isa.connections)))
+            h.bus.emit_isa_change()
+        scope.set_inputs(fw_clear=0)        # runs the reactive flush
+        assert "S · Grey seal" in _html(scope, "fw_members_ui")
+        assert spy.renders == n + 1
+
+
 def test_edit_keeps_other_fields_and_connections():
     h = Harness()
     with test_server(h.server) as ts:
