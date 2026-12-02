@@ -31,6 +31,8 @@ class Harness:
         self.isa = isa
         self.project = None
         self.bus = None
+        self.pending = None
+        self.edits = 0
 
     def server(self, input, output, session):
         isa = self.isa or data_structure.load_sample(FIXTURE)
@@ -38,6 +40,26 @@ class Harness:
         self.bus = create_event_bus()
         mod.analysis_food_web_server(
             "food_web", project_data=self.project, event_bus=self.bus)
+
+        @reactive.effect
+        @reactive.event(input.outside_edit)
+        def _apply_outside_edit():
+            project, emit = self.pending
+            self.project.set(project)
+            if emit:
+                self.bus.emit_isa_change()
+
+    def outside_edit(self, ts, project, *, emit=True):
+        """Replace the project as another panel would (Edit Data, a load).
+
+        The set runs inside the session's event loop: setting a reactive
+        value from test code, outside the loop, fails on Python 3.14
+        ("no current event loop"), since invalidating an output reports
+        busy through `asyncio.get_event_loop()`.
+        """
+        self.pending = (project, emit)
+        self.edits += 1
+        ts.set_inputs(outside_edit=self.edits)
 
 
 def _html(scope, name) -> str:
@@ -194,13 +216,11 @@ def test_group_rerenders_when_mpf_list_changes(monkeypatch):
         n = spy.renders
         with reactive.isolate():
             cur = h.project.get()
-            isa = cur.isa_data
-            h.project.set(cur.replace(isa_data=data_structure.IsaData(
-                elements=[dataclasses.replace(e, label="Grey seal")
-                          if e.id == "S" else e for e in isa.elements],
-                connections=isa.connections)))
-            h.bus.emit_isa_change()
-        scope.set_inputs(fw_clear=0)        # runs the reactive flush
+        isa = cur.isa_data
+        h.outside_edit(ts, cur.replace(isa_data=data_structure.IsaData(
+            elements=[dataclasses.replace(e, label="Grey seal")
+                      if e.id == "S" else e for e in isa.elements],
+            connections=isa.connections)))
         assert "S · Grey seal" in _html(scope, "fw_members_ui")
         assert spy.renders == n + 1
 
@@ -381,11 +401,11 @@ def test_mark_follows_link_after_edit():
         ts.flush()
         with reactive.isolate():
             cur = h.project.get()
-            isa = cur.isa_data
-            h.project.set(cur.replace(isa_data=data_structure.IsaData(
-                elements=isa.elements,
-                connections=[c for c in isa.connections
-                             if (c.source, c.target) != ("P", "Z")])))
+        isa = cur.isa_data
+        h.outside_edit(ts, cur.replace(isa_data=data_structure.IsaData(
+            elements=isa.elements,
+            connections=[c for c in isa.connections
+                         if (c.source, c.target) != ("P", "Z")])), emit=False)
         scope.set_inputs(fw_feed_set={"link": "Z|F|+",
                                       "value": "source_eats_target"})
         ts.flush()
@@ -580,12 +600,11 @@ def test_no_group_update_when_mpf_list_changes_too(monkeypatch):
         scope.set_inputs(fw_members=[])
         with reactive.isolate():               # load: other labels, S ticked
             cur = h.project.get()
-            isa = cur.isa_data
-            h.project.set(cur.replace(isa_data=data_structure.IsaData(
-                elements=[dataclasses.replace(e, label="Grey seal", food_web=True)
-                          if e.id == "S" else e for e in isa.elements],
-                connections=isa.connections)))
-            h.bus.emit_isa_change()
+        isa = cur.isa_data
+        h.outside_edit(ts, cur.replace(isa_data=data_structure.IsaData(
+            elements=[dataclasses.replace(e, label="Grey seal", food_web=True)
+                      if e.id == "S" else e for e in isa.elements],
+            connections=isa.connections)))
         html = _html(scope, "fw_members_ui")
         assert spy.updates == []
         assert re.search(r'<input[^>]*value="S"[^>]*checked', html), html
@@ -597,10 +616,8 @@ def test_note_cleared_by_outside_change():
         scope = ts.make_scope("food_web")
         scope.set_inputs(fw_accept={"prey": "P", "predator": "Z"})
         assert "Added as members" in _html(scope, "fw_suggest_ui")
-        with reactive.isolate():               # e.g. a project load
-            h.project.set(data_structure.Project.from_isa(
-                data_structure.load_sample(FIXTURE)))
-            h.bus.emit_isa_change()
+        h.outside_edit(ts, data_structure.Project.from_isa(   # e.g. a load
+            data_structure.load_sample(FIXTURE)))
         assert "Added as members" not in _html(scope, "fw_suggest_ui")
 
 
