@@ -6,6 +6,10 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+### Fixed (deploy)
+- **A swap that fails halfway is now undone on the spot** (razinkele/SESPy#37). If a package rename fails mid-swap (for example because a worker recreated `sespy/logs` in between), `deploy.sh` puts both packages back, returns the feedback store to its place and keeps any store a worker recreated as `logs.rescued-*`. The previous release keeps running instead of a package being missing until the deploy is rerun. Exit 9 means "restored"; exit 10 means the undo failed too, and a rerun's recovery step repairs it as before.
+- **The live-data pre-flight no longer trusts symlinks** (razinkele/SESPy#35). Permissions are read with `stat -L`, and a live file or parent directory that is a symlink stops the deploy before upload, unless `DEPLOY_SUDO_TEST=1` does a real read as user `shiny`. `--rollback` only warns, and `SESPY_SKIP_LIVE_CHECK` still skips the whole check.
+
 ## [1.3.2] — 2026-12-02
 
 Small fixes to the propagation panel. No library change (still `sespy` 1.21.0).

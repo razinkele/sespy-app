@@ -379,7 +379,11 @@ else
           add_path "/"
         done
         quoted_paths="$(printf "'%s' " "${STAT_PATHS[@]}")"
-        stat_cmd="stat -c 'stat %a %U %G %n' $quoted_paths"
+        # stat -L reports a link's target, and every symlink among the files
+        # and parents is named: the target's own parents are not in the list,
+        # so stat cannot vouch for a linked path (razinkele/SESPy#35). The
+        # sudo read test below follows links, so it is not affected.
+        stat_cmd="for p in $quoted_paths; do if [ -L \"\$p\" ]; then echo \"symlink \$p\"; fi; done; stat -L -c 'stat %a %U %G %n' $quoted_paths"
         if [ "${DEPLOY_SUDO_TEST:-}" = 1 ]; then
           remote="if sudo -n -u shiny true 2>/dev/null; then
             for f in ${FILES[*]}; do
@@ -390,6 +394,16 @@ else
           remote="$stat_cmd"
         fi
         ssh "$SERVER" "$remote" > "$LIVE/perms.txt" 2>/dev/null || true
+        links="$(sed -n 's/^symlink //p' "$LIVE/perms.txt" | tr -d '\r')"
+        if [ -n "$links" ]; then
+          what="live path(s) are symlinks, so stat cannot check that user shiny can reach their targets: $(printf '%s ' $links)"
+          if [ "$ROLLBACK" = 1 ]; then
+            echo "    ! WARNING: $what(continuing: --rollback)" >&2
+          else
+            echo "!! $what. Rerun with DEPLOY_SUDO_TEST=1 (a real read as user shiny), or point SESPY_R_DATA_DIR at the real path. Aborting before upload (set SESPY_SKIP_LIVE_CHECK=\"<reason>\" to override)." >&2
+            exit 2
+          fi
+        fi
       fi
       CHECK_ARGS+=(--live "$(native_path "$LIVE")" --perms "$(native_path "$LIVE/perms.txt")")
     fi

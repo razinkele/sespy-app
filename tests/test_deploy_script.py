@@ -761,6 +761,67 @@ def test_sudo_test_success_lines_accepted_by_check_live(fake):
     assert check_live.check_perms("\n".join(perms)) == []
 
 
+def _symlink_or_skip(target: Path, link: Path) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=target.is_dir())
+    except (OSError, NotImplementedError) as exc:  # Windows without the privilege
+        pytest.skip(f"cannot create symlinks here: {exc}")
+
+
+def _symlinked_live(fake: Fake, where: str) -> None:
+    """Live files whose permissions stat cannot vouch for: one file, or the
+    live directory itself, is a symlink to a real path elsewhere."""
+    real = fake.server / "real" / "data"
+    real.mkdir(parents=True)
+    for n in OVERRIDE_NAMES:
+        (real / n).write_text("{}", encoding="utf-8")
+    if where == "file":
+        fake.live_files()
+        target = fake.live_dir / OVERRIDE_NAMES[0]
+        target.unlink()
+        _symlink_or_skip(real / OVERRIDE_NAMES[0], target)
+    else:
+        fake.live_dir.parent.mkdir(parents=True, exist_ok=True)
+        (fake.live_dir.parent / "VERSION_INFO.json").write_text('{"version": "1.35.6"}')
+        _symlink_or_skip(real, fake.live_dir)
+    fake.settings(f"SESPY_R_DATA_DIR={fake.live_posix}\n")
+
+
+@pytest.mark.parametrize("where", ["file", "dir"])
+def test_symlinked_live_path_aborts_before_upload(fake, where):
+    """GNU stat reports a link, not its target, so a readable-looking link
+    could pass while user shiny cannot reach the target (razinkele/SESPy#35).
+    Without a real read check (DEPLOY_SUDO_TEST) the pre-flight refuses."""
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, where)
+    cp = fake.run()
+    assert cp.returncode == 2, fake.out
+    assert "symlink" in fake.out and "DEPLOY_SUDO_TEST=1" in fake.out, fake.out
+    assert fake.incoming_scps() == [], "uploaded despite the symlink"
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+
+
+def test_symlinked_live_path_only_warns_under_rollback(fake):
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, "file")
+    _ok(fake.run("--rollback"), fake)
+    assert "symlink" in fake.out and "WARNING" in fake.out, fake.out
+
+
+def test_symlinked_live_path_passes_with_sudo_read_test(fake):
+    """A real read as user shiny follows the link, so it is accepted."""
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, "file")
+    _ok(fake.run(DEPLOY_SUDO_TEST="1", STUB_SUDO_OK="1"), fake)
+
+
+def test_perms_stat_follows_links(fake):
+    """stat -L: the mode reported is the target's, never the link's 777."""
+    fake.settings_on()
+    _ok(fake.run(), fake)
+    assert any("stat -L -c" in c for c in fake.calls("ssh"))
+
+
 def test_repo_root_override_deploys_other_checkout(fake):
     """Rollback mechanics, app version to app version: the CURRENT script
     deploys an older sespy-app worktree with the library tag it pins."""
