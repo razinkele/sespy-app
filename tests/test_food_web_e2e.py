@@ -161,6 +161,7 @@ async def accept_all_levels_and_csv(browser):
     # No suggestions are left, so "Accept all" is hidden.
     assert await page.locator("#food_web-fw_accept_all").count() == 0,         "Accept all is still shown with no suggestions left"
 
+    await page.wait_for_selector("#food_web-fw_chart img", timeout=30000)
     await page.wait_for_selector("#food_web-fw_csv", timeout=30000)
     async with page.expect_download(timeout=60000) as dl:
         await page.click("#food_web-fw_csv")

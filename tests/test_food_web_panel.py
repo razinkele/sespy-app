@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 
 import pytest
@@ -548,6 +549,46 @@ def test_values_set_elsewhere_reach_selects_in_place(monkeypatch):
         assert len(spy.updates) == 3 and set(ids.values()) == {"target_eats_source"}
         for link_id in ids:
             assert f'id="food_web-{link_id}"' in html
+
+
+def test_no_select_update_when_shape_changes_too(monkeypatch):
+    # First member-to-member link is NOT a suggestion, so a position-based
+    # update aimed at the old table would land on the wrong link.
+    spy = _SelectSpy(monkeypatch)
+    base = _members_isa({"P", "Z"})
+    conns = sorted(base.connections, key=lambda c: c.polarity != "-")
+    h = Harness(data_structure.IsaData(elements=base.elements, connections=conns))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_links_ui")
+        scope.set_inputs(fw_accept_all_confirm=0)    # the button's bind value
+        scope.set_inputs(fw_accept_all=1)
+        scope.set_inputs(fw_accept_all_confirm=1)
+        assert _flagged(h) == ["P", "Z", "F", "S"]
+        assert spy.updates == []
+        assert set(_feeding(h)) == {"P|Z|+", "Z|F|+", "P|F|+", "F|S|+"}
+        html = _html(scope, "fw_links_ui")
+        assert 'data-link="F|S|+"' in html
+
+
+def test_no_group_update_when_mpf_list_changes_too(monkeypatch):
+    spy = _Spy(monkeypatch)
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_members_ui")
+        scope.set_inputs(fw_members=[])
+        with reactive.isolate():               # load: other labels, S ticked
+            cur = h.project.get()
+            isa = cur.isa_data
+            h.project.set(cur.replace(isa_data=data_structure.IsaData(
+                elements=[dataclasses.replace(e, label="Grey seal", food_web=True)
+                          if e.id == "S" else e for e in isa.elements],
+                connections=isa.connections)))
+            h.bus.emit_isa_change()
+        html = _html(scope, "fw_members_ui")
+        assert spy.updates == []
+        assert re.search(r'<input[^>]*value="S"[^>]*checked', html), html
 
 
 def test_note_cleared_by_outside_change():

@@ -181,10 +181,14 @@ def analysis_food_web_server(
             if key != mpf_key.get():
                 mpf_key.set(key)
 
+    # The choices the page's group was last rendered with (not reactive).
+    rendered_mpf: list[tuple | None] = [None]
+
     @output
     @render.ui
     def fw_members_ui():
         choices = mpf_key.get()
+        rendered_mpf[0] = choices
         if not choices:
             return ui.p(t("food_web.no_mpf"), class_="text-muted")
         with reactive.isolate():
@@ -202,9 +206,16 @@ def analysis_food_web_server(
         load, Edit Data) reach the group in place. Only when the model differs
         from what the group last sent, so the user's own ticks send nothing."""
         event_bus.isa_change.get()
-        want = fw.members(project_data.get().isa_data)
+        isa = project_data.get().isa_data
+        want = fw.members(isa)
+        if not rendered_mpf[0] or rendered_mpf[0] != _mpf_key(isa):
+            # The group on the page has other choices (its re-render is
+            # pending, e.g. while the panel is hidden): an update would tick
+            # only the ids it has and its echo would untick the rest. The
+            # re-render carries the selection.
+            return
         with reactive.isolate():
-            if not mpf_key.get() or "fw_members" not in input:
+            if "fw_members" not in input:
                 return
             have = input.fw_members() or ()
         if set(have) != set(want):
@@ -253,6 +264,7 @@ def analysis_food_web_server(
     # value, and link key -> the select's position (its id, `fw_link_<i>`).
     shown_feeding: dict[str, str] = {}
     shown_position: dict[str, int] = {}
+    rendered_shape: list[tuple | None] = [None]
 
     @reactive.effect
     def _track_links_shape():
@@ -311,7 +323,9 @@ def analysis_food_web_server(
     @output
     @render.ui
     def fw_links_ui():
-        has_members, links = links_shape.get()
+        shape = links_shape.get()
+        rendered_shape[0] = shape
+        has_members, links = shape
         with reactive.isolate():
             feeding = {link_key(c): c.feeding or ""
                        for c in project_data.get().isa_data.connections}
@@ -353,6 +367,10 @@ def analysis_food_web_server(
         echoes the same value once and writes nothing."""
         event_bus.isa_change.get()
         isa = project_data.get().isa_data
+        if rendered_shape[0] != _links_shape(isa):
+            # The table's re-render is pending and carries the values; the
+            # old positions may now belong to other links.
+            return
         for c in isa.connections:
             key, value = link_key(c), c.feeding or ""
             if key in shown_feeding and shown_feeding[key] != value:
