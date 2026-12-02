@@ -6,6 +6,10 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+### Fixed
+- **SES Wizard: Remove now works on a free-text step that already has saved answers** (razinkele/SESPy#38). Going back to a completed step and pressing Remove used to do nothing, and Next saved every answer again. Remove now drops the last row even if it was saved, and Next saves only the rows shown. In the R app, too, clicking a saved answer removes it.
+- **Export Report: the "Include Regional Context" checkbox is shown in the session's language** (razinkele/SESPy#34). It used to keep the language the server started in, for example English in a `?lang=es` session, and it did not change when you switched language.
+
 ### Fixed (deploy)
 - **A swap that fails halfway is now undone on the spot** (razinkele/SESPy#37). If a package rename fails mid-swap (for example because a worker recreated `sespy/logs` in between), `deploy.sh` puts both packages back, returns the feedback store to its place and keeps any store a worker recreated as `logs.rescued-*`. The previous release keeps running instead of a package being missing until the deploy is rerun. Exit 9 means "restored"; exit 10 means the undo failed too, and a rerun's recovery step repairs it as before.
 - **The live-data pre-flight no longer trusts symlinks** (razinkele/SESPy#35). Permissions are read with `stat -L`, and a live file or parent directory that is a symlink stops the deploy before upload, unless `DEPLOY_SUDO_TEST=1` does a real read as user `shiny`. `--rollback` only warns, and `SESPY_SKIP_LIVE_CHECK` still skips the whole check.
