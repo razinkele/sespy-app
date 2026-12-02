@@ -6,8 +6,15 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.3.2] — 2026-12-02
+
+Small fixes to the propagation panel. No library change (still `sespy` 1.21.0).
+
 ### Fixed
 - **Choosing a propagation preset no longer flashes "Settings: Custom"** for a moment while the Advanced sliders move to the preset's values. The note now waits a second for the sliders before saying the settings differ from the preset.
+
+### Changed
+- The app now logs, at debug level, when it drops a propagation or uncertainty result that a newer setting made stale. The tests use this to confirm the drop instead of waiting a fixed time.
 
 ## [1.3.1] — 2026-12-01
 

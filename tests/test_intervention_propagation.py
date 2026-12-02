@@ -13,6 +13,7 @@ Replaces tests/test_intervention_diffusion.py: the removal and source tests
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -115,6 +116,19 @@ def _pump(ts, secs) -> None:
     while time.monotonic() < deadline:
         ts.flush()
         time.sleep(0.05)
+
+
+def _wait_for_drop(ts, caplog, what: str, secs=30.0) -> None:
+    """Flush until the observer logs that it dropped a stale `what` result:
+    a positive signal that the stale completion was processed (and ignored)."""
+    msg = f"dropped a stale {what} result"
+    deadline = time.monotonic() + secs
+    while time.monotonic() < deadline:
+        ts.flush()
+        if any(msg in r.getMessage() for r in caplog.records):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"no {msg!r} log: the stale result was not dropped")
 
 
 def _settle(ts, scope, done, secs=45.0) -> None:
@@ -340,7 +354,8 @@ def test_custom_note_waits_for_sliders_after_preset_change(monkeypatch):
         assert "Custom" in _html(iv, "prop_preset_note")
 
 
-def test_input_change_while_running_drops_stale_result(gated_propagation):
+def test_input_change_while_running_drops_stale_result(gated_propagation, caplog):
+    caplog.set_level(logging.DEBUG, logger=mod.__name__)
     gate, spy = gated_propagation
     with test_server(Harness().server, timeout_secs=90) as ts:
         iv = _start(ts)
@@ -354,7 +369,7 @@ def test_input_change_while_running_drops_stale_result(gated_propagation):
             ts.flush()
             time.sleep(0.05)
         assert spy.returned, "the stale run never returned"
-        _pump(ts, 3.0)
+        _wait_for_drop(ts, caplog, "propagation")
         html = _summary(iv)
     assert HINT in html, html
     assert not _has_table(html)
@@ -492,11 +507,12 @@ def test_uncertainty_shows_computing_then_columns(gated_uncertainty):
     assert "Uncertainty used" not in html      # interactive: same token count
 
 
-def test_stale_uncertainty_dropped_when_settings_change(gated_uncertainty):
+def test_stale_uncertainty_dropped_when_settings_change(gated_uncertainty, caplog):
     # Order matters: the old uncertainty worker stays blocked while a
     # replacement Run completes, and is released only afterwards, so its
     # result reaches `_unc_observe` when the table it was computed for is
     # already gone. Only the generation guard keeps it out of the new table.
+    caplog.set_level(logging.DEBUG, logger=mod.__name__)
     gate, spy = gated_uncertainty
     with test_server(Harness().server, timeout_secs=90) as ts:
         iv = _start(ts)
@@ -519,7 +535,7 @@ def test_stale_uncertainty_dropped_when_settings_change(gated_uncertainty):
             ts.flush()
             time.sleep(0.05)
         assert spy.returned, "the stale uncertainty run never returned"
-        _pump(ts, 2.0)                         # let _unc_observe process it
+        _wait_for_drop(ts, caplog, "uncertainty")
         final = _summary(iv)
     assert _has_table(before) and not _has_unc(before), before
     # The old shares never appear beside the new table.

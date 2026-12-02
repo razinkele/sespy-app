@@ -570,6 +570,9 @@ def analysis_intervention_server(
         # task returns every Exception with its generation.
         gen, result = _prop_task.result()
         if gen != _prop_gen[0]:
+            logging.getLogger(__name__).debug(
+                "dropped a stale propagation result (generation %s, current %s)",
+                gen, _prop_gen[0])
             return
         if isinstance(result, BaseException):
             logging.getLogger(__name__).error(
@@ -601,6 +604,9 @@ def analysis_intervention_server(
     def _unc_observe():
         gen, result = _unc_task.result()
         if gen != _unc_gen[0]:
+            logging.getLogger(__name__).debug(
+                "dropped a stale uncertainty result (generation %s, current %s)",
+                gen, _unc_gen[0])
             return
         if isinstance(result, BaseException):
             logging.getLogger(__name__).error(
