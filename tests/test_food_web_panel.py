@@ -299,3 +299,26 @@ def test_feed_set_same_value_emits_nothing():
                                       "again": 1})
         ts.flush()
         assert _changes(h) == n
+
+
+def test_confirm_after_untick_applies_nothing_and_relists():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        scope.set_inputs(fw_accept_all=1)
+        ts.flush()
+        assert "adds these members: F · Herring, S · Seal" in _html(scope, "fw_links_ui")
+        scope.set_inputs(fw_members=["Z"])      # user unticks P while the box is up
+        ts.flush()
+        before = _changes(h)
+        scope.set_inputs(fw_accept_all_confirm=1)
+        ts.flush()
+        assert _flagged(h) == ["Z"] and _feeding(h) == {}
+        assert _changes(h) == before
+        html = _html(scope, "fw_links_ui")
+        assert ("adds these members: P · Phytoplankton, F · Herring, S · Seal") in html
+        scope.set_inputs(fw_accept_all_confirm=2)   # confirming the fresh list applies
+        ts.flush()
+        assert _flagged(h) == ["P", "Z", "F", "S"] and len(_feeding(h)) == 4

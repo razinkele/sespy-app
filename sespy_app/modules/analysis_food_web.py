@@ -78,7 +78,7 @@ def analysis_food_web_server(
 ) -> None:
 
     tr = translator.t if translator is not None else t
-    pending: reactive.Value[list[str] | None] = reactive.value(None)
+    pending: reactive.Value[frozenset[str] | None] = reactive.value(None)
     last_added: reactive.Value[list[str] | None] = reactive.value(None)
 
     def _mpf(isa: IsaData):
@@ -97,6 +97,7 @@ def analysis_food_web_server(
             elements.append(el)
         if not changed:
             return
+        last_added.set(None)
         project_data.set(current.replace(
             isa_data=IsaData(elements=elements, connections=isa.connections)))
         event_bus.emit_isa_change()
@@ -209,7 +210,8 @@ def analysis_food_web_server(
                                  f" {payload}, {{priority: 'event'}});"))))
             parts.append(ui.tags.ul(*items, class_="list-unstyled"))
 
-        names = pending.get()
+        pend = pending.get()
+        names = _names(isa, pend) if pend else []
         if names:
             parts.append(ui.div(
                 ui.p(tr("food_web.accept_all_adds", names=", ".join(names))),
@@ -251,16 +253,21 @@ def analysis_food_web_server(
     @reactive.effect
     @reactive.event(input.fw_feed_set, ignore_init=True)
     def _feed_set():
-        msg = input.fw_feed_set() or {}
+        msg = input.fw_feed_set()
+        if not isinstance(msg, dict):
+            return
         value = msg.get("value")
         if value not in FEEDING_VALUES:
             return
+        last_added.set(None)
         _apply({msg.get("link", ""): value}, set())
 
     @reactive.effect
     @reactive.event(input.fw_accept, ignore_init=True)
     def _accept_one():
-        msg = input.fw_accept() or {}
+        msg = input.fw_accept()
+        if not isinstance(msg, dict):
+            return
         found = [s for s in fw.suggest_feeding_links(project_data.get().isa_data)
                  if s["prey"] == msg.get("prey") and s["predator"] == msg.get("predator")]
         if found:
@@ -274,7 +281,7 @@ def analysis_food_web_server(
             return
         add = _would_add(suggestions)
         if add:
-            pending.set(_names(project_data.get().isa_data, add))
+            pending.set(frozenset(add))
         else:
             _accept(suggestions)
 
@@ -283,4 +290,16 @@ def analysis_food_web_server(
     def _accept_all_confirmed():
         if not input.fw_accept_all_confirm():
             return
-        _accept(fw.suggest_feeding_links(project_data.get().isa_data))
+        suggestions = fw.suggest_feeding_links(project_data.get().isa_data)
+        add = frozenset(_would_add(suggestions))
+        if add != pending.get():
+            # The model changed since the list was shown: show the current
+            # list again instead of applying what was never listed.
+            pending.set(add or None)
+            return
+        _accept(suggestions)
+
+    @reactive.effect
+    def _model_changed_clears_pending():
+        event_bus.isa_change.get()
+        pending.set(None)
