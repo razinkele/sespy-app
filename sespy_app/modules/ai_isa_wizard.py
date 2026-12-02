@@ -186,10 +186,13 @@ def _live_row(input, gen: int, target: str, i: int) -> tuple[bool, str]:
 
 
 def _row_count(target: str, answers: dict, counts: dict, pending: dict) -> int:
-    """max(freeform_counts, len(saved), max(pending index) + 1, 1) (§4.3)."""
+    """max(freeform_counts, max(pending index) + 1, 1); len(saved) only when
+    the step has no count yet (§4.3). Entering a step seeds its count to at
+    least len(saved), so Remove can then drop a saved row
+    (razinkele/SESPy#38; R removes a saved answer on click)."""
     pd = pending.get(target, {})
-    return max(counts.get(target, 1), len(answers.get(target, [])),
-               (max(pd) + 1) if pd else 0, 1)
+    base = counts.get(target, len(answers.get(target, [])))
+    return max(base, (max(pd) + 1) if pd else 0, 1)
 
 
 def _effective_rows(
@@ -708,7 +711,14 @@ def ai_isa_wizard_server(
         starts a new visit."""
         new_step = WIZARD_STEPS[idx]
         if new_step["archetype"] == "freeform_multiple":
-            _bump_gen([new_step["target"]])
+            target = new_step["target"]
+            _bump_gen([target])
+            # Show every saved answer; a larger count from an earlier visit
+            # survives (1.15.1 behaviour). Remove may then go below len(saved).
+            saved = wizard_answers.get().get(target, [])
+            counts = dict(freeform_counts.get())
+            counts[target] = max(counts.get(target, 1), len(saved), 1)
+            freeform_counts.set(counts)
         wizard_step.set(idx)
 
     # ---- Placeholders — Tasks 8-14 fill these in ----------------------------
@@ -1282,18 +1292,7 @@ def ai_isa_wizard_server(
         if wizard_step.get() <= 0:
             return  # can't go before step 0
         new_step_idx = wizard_step.get() - 1
-        # If returning to a freeform_multiple step, pre-seed
-        # freeform_counts[target] = max(current, len(saved)). Since K1 the
-        # renderer and Add/Remove all use the effective row count
-        # (`row_count`, which already includes len(saved)), so this only
-        # keeps freeform_counts in step with what is shown (1.15.1 shape).
-        new_step = WIZARD_STEPS[new_step_idx]
-        if new_step["archetype"] == "freeform_multiple":
-            target = new_step["target"]
-            saved = wizard_answers.get().get(target, [])
-            counts = dict(freeform_counts.get())
-            counts[target] = max(counts.get(target, 1), len(saved), 1)
-            freeform_counts.set(counts)
+        # _enter_step seeds a freeform step's row count from its saved answers.
         # A new visit renders from the saved answers: text typed on the step
         # and never saved by Next is discarded (K1 behaviour change).
         _enter_step(new_step_idx)
