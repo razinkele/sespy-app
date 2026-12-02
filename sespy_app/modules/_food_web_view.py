@@ -37,7 +37,7 @@ def top_impact_ids(summary: dict) -> set[str]:
 def food_web_rows(summary: dict, t) -> list[dict]:
     """One display dict per member, in the summary's order."""
     rows = summary.get("rows", [])
-    hot = top_k_ids(summary) | top_impact_ids(summary)
+    top_k, top_i = top_k_ids(summary), top_impact_ids(summary)
     out = []
     for r in rows:
         level = r["trophic_level"]
@@ -53,7 +53,9 @@ def food_web_rows(summary: dict, t) -> list[dict]:
             "ti": f"{r['TI3']:.2f}",
             "impact": f"{r['impact']:.2f}",
             "neg": _DASH if neg is None else f"{neg:.0%}",
-            "hot": r["id"] in hot,
+            "hot": r["id"] in top_k or r["id"] in top_i,
+            "top_k": r["id"] in top_k,
+            "top_impact": r["id"] in top_i,
         })
     return out
 

@@ -6,9 +6,10 @@ them guard bugs that only hit the FIRST event of a session:
 1. first mark: Select all, then mark ONE link — the results table must appear
    (the first `fw_feed_set` used to be swallowed by `ignore_init`);
 2. first Accept: one per-row Accept click must apply (same bug, `fw_accept`);
-3. two quick (back-to-back) ticks in Members must settle (the group used to re-render after
-   each of its own writes and echo values back forever);
-4. load the demo model, Accept all (confirming the species list), read the
+3. an Accept sets the link's select in place (the table is not re-rendered);
+4. two quick (back-to-back) ticks in Members must settle (the group used to
+   re-render after each of its own writes and echo values back forever);
+5. load the demo model, Accept all (confirming the species list), read the
    trophic levels and download the CSV.
 """
 import asyncio
@@ -21,6 +22,8 @@ from playwright.async_api import async_playwright
 URL = "http://127.0.0.1:8000"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "food_web_demo.json"
 SUMMARY_ROWS = "#food_web-fw_summary table tbody tr"
+CSV_HEADER = ["id", "label", "trophic_level", "role", "K", "K_bu", "K_td",
+              "K_dir", "K_indir", "TI3", "impact", "negative_share"]
 
 
 async def open_panel(browser, downloads=False):
@@ -48,8 +51,12 @@ async def first_mark_applies(browser):
     await page.wait_for_function(
         "() => document.querySelectorAll('#food_web-fw_links_ui select').length === 8",
         timeout=30000)
-    await page.locator("#food_web-fw_links_ui select").first.select_option(
-        "target_eats_source")
+    # No results yet: no chart and no CSV button.
+    assert await page.locator("#food_web-fw_csv").count() == 0,         "CSV button shown before there are results"
+    first = page.locator("#food_web-fw_links_ui select").first
+    await first.evaluate("el => { el.__fwKeep = 1; }")
+    await first.focus()
+    await first.select_option("target_eats_source")
     try:
         await page.wait_for_function(
             f"() => document.querySelectorAll('{SUMMARY_ROWS}').length === 4",
@@ -59,6 +66,12 @@ async def first_mark_applies(browser):
             "first feeding mark of the session was dropped: summary is "
             f"{(await page.inner_text('#food_web-fw_summary'))!r}") from None
     print("first mark: results table appears (4 rows)")
+    # The link table is not re-rendered by a mark (keeps keyboard focus).
+    await page.wait_for_selector("#food_web-fw_csv", timeout=30000)
+    kept = await page.locator("#food_web-fw_links_ui select").first.evaluate(
+        "el => [el.__fwKeep === 1, document.activeElement === el]")
+    assert kept == [True, True], f"link table re-rendered by a mark: [same select, focused] = {kept}"
+    print("first mark: link table kept in place, select still focused")
     await page.context.close()
 
 
@@ -78,6 +91,26 @@ async def first_accept_applies(browser):
             f"{await checked(page)}") from None
     assert await checked(page) == ["P", "Z"], await checked(page)
     print("first Accept: applied, P and Z ticked")
+    await page.context.close()
+
+
+async def accept_sets_select_in_place(browser):
+    page = await open_panel(browser)
+    await page.click("#food_web-fw_select_all")
+    sel = page.locator('#food_web-fw_links_ui select[data-link="P|Z|+"]')
+    await sel.wait_for(timeout=30000)
+    await sel.evaluate("el => { el.__fwKeep = 1; }")
+    await page.locator(
+        "#food_web-fw_suggest_ui li button[aria-label*='Zooplankton eats']").first.click()
+    try:
+        await page.wait_for_function(
+            "() => document.querySelector("
+            "'#food_web-fw_links_ui select[data-link=\"P|Z|+\"]')"
+            "?.value === 'target_eats_source'", timeout=10000)
+    except Exception:
+        raise AssertionError("Accept did not reach the link's select") from None
+    assert await sel.evaluate("el => el.__fwKeep === 1"), "link table re-rendered"
+    print("Accept: the link's select shows the mark, table kept in place")
     await page.context.close()
 
 
@@ -125,12 +158,15 @@ async def accept_all_levels_and_csv(browser):
     seal = rows.filter(has_text="Seal")
     assert "3.50" in (await seal.first.inner_text()), await seal.first.inner_text()
     print("food web table: 4 rows, Seal level 3.50")
+    # No suggestions are left, so "Accept all" is hidden.
+    assert await page.locator("#food_web-fw_accept_all").count() == 0,         "Accept all is still shown with no suggestions left"
+
+    await page.wait_for_selector("#food_web-fw_csv", timeout=30000)
     async with page.expect_download(timeout=60000) as dl:
         await page.click("#food_web-fw_csv")
     text = Path(await (await dl.value).path()).read_text(encoding="utf-8")
     header = next(csv.reader(io.StringIO(text)))
-    assert header[:4] == ["id", "label", "trophic_level", "role"], header
-    assert "K" in header and "impact" in header, header
+    assert header == CSV_HEADER, header
     assert len(list(csv.reader(io.StringIO(text)))) == 5
     print("food web csv header:", header)
     await page.context.close()
@@ -141,7 +177,8 @@ async def main():
         browser = await p.chromium.launch()
         failures = []
         for scenario in (first_mark_applies, first_accept_applies,
-                         two_quick_ticks_settle, accept_all_levels_and_csv):
+                         accept_sets_select_in_place, two_quick_ticks_settle,
+                         accept_all_levels_and_csv):
             try:
                 await scenario(browser)
             except AssertionError as e:

@@ -57,16 +57,12 @@ def analysis_food_web_ui() -> ui.Tag:
             ui.div(
                 ui.h4(t("food_web.title")),
                 ui.h5(t("food_web.links"), class_="mt-3"),
-                ui.input_action_button(
-                    "fw_accept_all", t("food_web.accept_all"),
-                    class_="btn btn-sm btn-outline-primary mb-2"),
+                ui.output_ui("fw_suggest_ui"),
                 ui.output_ui("fw_links_ui"),
                 ui.tags.hr(),
                 ui.h5(t("food_web.results"), class_="mt-3"),
                 ui.output_ui("fw_summary"),
-                ui.output_plot("fw_chart", height="380px"),
-                ui.download_button("fw_csv", t("food_web.csv"),
-                                   class_="btn-sm btn-outline-secondary"),
+                ui.output_ui("fw_results_extra"),
             ),
         ),
         class_="sespy-card sespy-card-canvas",
@@ -88,6 +84,14 @@ def analysis_food_web_server(
     tr = translator.t if translator is not None else t
     pending: reactive.Value[frozenset[str] | None] = reactive.value(None)
     last_added: reactive.Value[list[str] | None] = reactive.value(None)
+    # The Project object this panel last wrote: any other project means the
+    # model changed from outside the panel (load, Edit Data, ...).
+    own_write: list[Project | None] = [None]
+
+    def _write(project: Project) -> None:
+        own_write[0] = project
+        project_data.set(project)
+        event_bus.emit_isa_change()
 
     def _mpf(isa: IsaData):
         return [e for e in isa.elements if e.type == fw.MPF]
@@ -106,9 +110,8 @@ def analysis_food_web_server(
         if not changed:
             return
         last_added.set(None)
-        project_data.set(current.replace(
+        _write(current.replace(
             isa_data=IsaData(elements=elements, connections=isa.connections)))
-        event_bus.emit_isa_change()
 
     def _names(isa: IsaData, ids) -> list[str]:
         """"id · label" for `ids`, in model order."""
@@ -140,9 +143,8 @@ def analysis_food_web_server(
             elements.append(el)
         if not changed:
             return []
-        project_data.set(current.replace(
+        _write(current.replace(
             isa_data=IsaData(elements=elements, connections=connections)))
-        event_bus.emit_isa_change()
         return _names(isa, added)
 
     def _accept(suggestions: list[dict]) -> None:
@@ -188,7 +190,8 @@ def analysis_food_web_server(
         with reactive.isolate():
             selected = fw.members(project_data.get().isa_data)
         return ui.input_checkbox_group(
-            "fw_members", None,
+            "fw_members",
+            ui.span(tr("food_web.members"), class_="visually-hidden"),
             {mid: f"{mid} · {label}" for mid, label in choices},
             selected=selected,
         )
@@ -224,31 +227,68 @@ def analysis_food_web_server(
         _set_members(set())
 
     # ---- feeding links -----------------------------------------------------
+    # Suggestions, the "Accept all" confirmation and the "Added as members"
+    # note re-render freely (`fw_suggest_ui`). The link table (`fw_links_ui`)
+    # is rendered once per model SHAPE - the members and the links between
+    # them, not their feeding values - so marking a link keeps the table, and
+    # keyboard focus, in place. Feeding values changed elsewhere (Accept,
+    # project load, Edit Data) are set in place with `ui.update_select`: each
+    # select has a stable id, `fw_link_<position in the shape>`.
+
+    def _links_shape(isa: IsaData) -> tuple:
+        members = set(fw.members(isa))
+        label = {el.id: el.label for el in isa.elements}
+        links = tuple(
+            (link_key(c), c.source, c.target, c.polarity,
+             label[c.source], label[c.target])
+            for c in isa.connections
+            if c.source in members and c.target in members)
+        return (bool(members), links)
+
+    with reactive.isolate():
+        links_shape: reactive.Value[tuple] = reactive.value(
+            _links_shape(project_data.get().isa_data))
+    # What the page's link table shows, as set by its last render, the user's
+    # own marks and `_push_feeding_values` (not reactive): link key -> feeding
+    # value, and link key -> the select's position (its id, `fw_link_<i>`).
+    shown_feeding: dict[str, str] = {}
+    shown_position: dict[str, int] = {}
+
+    @reactive.effect
+    def _track_links_shape():
+        event_bus.isa_change.get()
+        shape = _links_shape(project_data.get().isa_data)
+        with reactive.isolate():
+            if shape != links_shape.get():
+                links_shape.set(shape)
 
     @output
     @render.ui
-    def fw_links_ui():
+    def fw_suggest_ui():
         event_bus.isa_change.get()
         isa = project_data.get().isa_data
-        label = {el.id: el.label for el in isa.elements}
         name = {el.id: f"{el.id} \u00b7 {el.label}" for el in isa.elements}
-        members = set(fw.members(isa))
         parts = []
 
         suggestions = fw.suggest_feeding_links(isa)
         if suggestions:
+            parts.append(ui.input_action_button(
+                "fw_accept_all", tr("food_web.accept_all"),
+                class_="btn btn-sm btn-outline-primary mb-2"))
             parts.append(ui.p(tr("food_web.suggestions", n=len(suggestions)),
                               class_="fw-suggestions fw-bold"))
             items = []
             for s in suggestions:
                 payload = json.dumps({"prey": s["prey"], "predator": s["predator"]})
+                eats = tr("food_web.eats", predator=name[s["predator"]],
+                          prey=name[s["prey"]])
                 items.append(ui.tags.li(
-                    tr("food_web.eats", predator=name[s["predator"]],
-                       prey=name[s["prey"]]),
+                    eats,
                     " ",
                     ui.tags.button(
                         tr("food_web.accept"), type="button",
                         class_="btn btn-sm btn-outline-success ms-2",
+                        aria_label=f"{tr('food_web.accept')}: {eats}",
                         onclick=(f"Shiny.setInputValue({json.dumps(session.ns('fw_accept'))},"
                                  f" {payload}, {{priority: 'event'}});"))))
             parts.append(ui.tags.ul(*items, class_="list-unstyled"))
@@ -266,32 +306,58 @@ def analysis_food_web_server(
         if added:
             parts.append(ui.p(tr("food_web.added_members", names=", ".join(added)),
                               class_="text-success"))
+        return ui.div(*parts)
 
+    @output
+    @render.ui
+    def fw_links_ui():
+        has_members, links = links_shape.get()
+        with reactive.isolate():
+            feeding = {link_key(c): c.feeding or ""
+                       for c in project_data.get().isa_data.connections}
+        shown_feeding.clear()
+        shown_position.clear()
         rows = []
-        for c in isa.connections:
-            if c.source not in members or c.target not in members:
-                continue
+        for i, (key, src, tgt, polarity, src_label, tgt_label) in enumerate(links):
+            value = feeding.get(key, "")
+            shown_feeding[key] = value
+            shown_position[key] = i
             opts = [("", "\u2014"),
                     ("target_eats_source",
-                     tr("food_web.eats", predator=label[c.target], prey=label[c.source])),
+                     tr("food_web.eats", predator=tgt_label, prey=src_label)),
                     ("source_eats_target",
-                     tr("food_web.eats", predator=label[c.source], prey=label[c.target]))]
-            key = link_key(c)
+                     tr("food_web.eats", predator=src_label, prey=tgt_label))]
+            text = f"{src} \u00b7 {src_label} {polarity} \u2192 {tgt} \u00b7 {tgt_label}"
             onchange = (f"Shiny.setInputValue({json.dumps(session.ns('fw_feed_set'))},"
                         f" {{link: {json.dumps(key)}, value: this.value}},"
                         " {priority: 'event'});")
             rows.append(ui.tags.tr(
-                ui.tags.td(f"{name[c.source]} {c.polarity} \u2192 {name[c.target]}"),
+                ui.tags.td(text),
                 ui.tags.td(ui.tags.select(
-                    *[ui.tags.option(text, value=v, selected=(v == c.feeding))
-                      for v, text in opts],
-                    class_="form-select form-select-sm", onchange=onchange)),
+                    *[ui.tags.option(label, value=v, selected=(v == value))
+                      for v, label in opts],
+                    id=session.ns(f"fw_link_{i}"),
+                    class_="form-select form-select-sm", onchange=onchange,
+                    aria_label=text, **{"data-link": key})),
                 **{"data-link": key}))
         if rows:
-            parts.append(ui.tags.table(ui.tags.tbody(*rows), class_="table table-sm"))
-        elif members:
-            parts.append(ui.p(tr("food_web.no_links"), class_="text-muted"))
-        return ui.div(*parts)
+            return ui.tags.table(ui.tags.tbody(*rows), class_="table table-sm")
+        if has_members:
+            return ui.p(tr("food_web.no_links"), class_="text-muted")
+        return None
+
+    @reactive.effect
+    def _push_feeding_values():
+        """Only values the page does not already show: the user's own mark
+        sends nothing. The update re-fires the select's `change`, which
+        echoes the same value once and writes nothing."""
+        event_bus.isa_change.get()
+        isa = project_data.get().isa_data
+        for c in isa.connections:
+            key, value = link_key(c), c.feeding or ""
+            if key in shown_feeding and shown_feeding[key] != value:
+                shown_feeding[key] = value
+                ui.update_select(f"fw_link_{shown_position[key]}", selected=value)
 
     # No `ignore_init`: this input is set only by JS, so it is unset at start;
     # an unset input stops the first run with a SilentException, which leaves
@@ -307,8 +373,17 @@ def analysis_food_web_server(
         value = msg.get("value")
         if value not in FEEDING_VALUES:
             return
+        key = msg.get("link", "")
+        if key in shown_feeding:
+            shown_feeding[key] = value      # the select already shows it
+        now = {link_key(c): c.feeding or ""
+               for c in project_data.get().isa_data.connections}
+        if now.get(key, value) == value:
+            # Nothing to change: e.g. the echo of an `update_select`, which
+            # must not clear the "Added as members" note either.
+            return
         last_added.set(None)
-        _apply({msg.get("link", ""): value}, set())
+        _apply({key: value}, set())
 
     @reactive.effect
     @reactive.event(input.fw_accept)  # no ignore_init: see `_feed_set`
@@ -321,8 +396,10 @@ def analysis_food_web_server(
         if found:
             _accept(found)
 
+    # No `ignore_init`: the button is rendered only while there are
+    # suggestions (see `_feed_set`); `ignore_none` already skips its 0.
     @reactive.effect
-    @reactive.event(input.fw_accept_all, ignore_init=True)
+    @reactive.event(input.fw_accept_all)
     def _accept_all():
         suggestions = fw.suggest_feeding_links(project_data.get().isa_data)
         if not suggestions:
@@ -352,6 +429,12 @@ def analysis_food_web_server(
         event_bus.isa_change.get()
         pending.set(None)
 
+    @reactive.effect
+    def _outside_change_clears_note():
+        event_bus.isa_change.get()
+        if project_data.get() is not own_write[0]:
+            last_added.set(None)
+
     # ---- results -----------------------------------------------------------
 
     @reactive.calc
@@ -374,9 +457,15 @@ def analysis_food_web_server(
         header = ui.tags.tr(*(ui.tags.th(tr(f"food_web.col_{c}")) for c in cols))
         body = []
         for r in view.food_web_rows(s, tr):
-            cells = [r["element"], r["level"], r["role"], r["k"], r["k_bu"],
+            # A text cue for the highlighted rows (colour alone is not enough).
+            cue = " ".join(c for c, on in (("(top K)", r["top_k"]),
+                                           ("(top impact)", r["top_impact"])) if on)
+            element = ui.tags.td(r["element"],
+                                 ui.span(" " + cue, class_="visually-hidden")
+                                 if cue else None)
+            cells = [r["level"], r["role"], r["k"], r["k_bu"],
                      r["k_td"], r["ti"], r["impact"], r["neg"]]
-            body.append(ui.tags.tr(*(ui.tags.td(c) for c in cells),
+            body.append(ui.tags.tr(element, *(ui.tags.td(c) for c in cells),
                                    class_="table-warning" if r["hot"] else None))
         parts = [ui.tags.table(ui.tags.thead(header), ui.tags.tbody(*body),
                                class_="table table-sm")]
@@ -384,6 +473,34 @@ def analysis_food_web_server(
             parts.append(ui.p(tr(key, **params), class_="text-muted",
                               style="font-size: 0.85rem;"))
         return ui.div(*parts)
+
+    # The chart and the CSV button exist only while there are results; the
+    # wrapper re-renders only when that flips, not on every edit.
+    def _has_web(isa: IsaData) -> bool:
+        return any(prey != pred for prey, pred in fw.feeding_pairs(isa))
+
+    with reactive.isolate():
+        has_web: reactive.Value[bool] = reactive.value(
+            _has_web(project_data.get().isa_data))
+
+    @reactive.effect
+    def _track_has_web():
+        event_bus.isa_change.get()
+        value = _has_web(project_data.get().isa_data)
+        with reactive.isolate():
+            if value != has_web.get():
+                has_web.set(value)
+
+    @output
+    @render.ui
+    def fw_results_extra():
+        if not has_web.get():
+            return None
+        return ui.div(
+            ui.output_plot("fw_chart", height="380px"),
+            ui.download_button("fw_csv", tr("food_web.csv"),
+                               class_="btn-sm btn-outline-secondary"),
+        )
 
     @render.download_button(filename="food_web.csv")
     def fw_csv():

@@ -40,6 +40,9 @@ class Harness:
 
 
 def _html(scope, name) -> str:
+    # An empty `set_inputs` waits for a reactive flush, so a session start
+    # whose outputs are still rendering settles before the read.
+    scope.set_inputs()
     v = scope.get_output(name)
     if v.status != "ok":
         return f"<{v.status}: {v.error}>"
@@ -300,7 +303,7 @@ def test_suggestions_banner_counts_pairs():
     h = Harness()
     with test_server(h.server) as ts:
         scope = ts.make_scope("food_web")
-        assert "4 likely feeding links found" in _html(scope, "fw_links_ui")
+        assert "4 likely feeding links found" in _html(scope, "fw_suggest_ui")
 
 
 def test_accept_marks_plus_link_and_adds_members():
@@ -315,7 +318,7 @@ def test_accept_marks_plus_link_and_adds_members():
         assert _feeding(h) == {"P|Z|+": "target_eats_source"}
         assert _flagged(h) == ["P", "Z"]
         assert _changes(h) == before + 1
-        html = _html(scope, "fw_links_ui")
+        html = _html(scope, "fw_suggest_ui")
         assert "Added as members: P · Phytoplankton, Z · Zooplankton" in html
         assert "3 likely feeding links found" in html
 
@@ -329,7 +332,7 @@ def test_accept_all_lists_members_first():
         before = _changes(h)
         scope.set_inputs(fw_accept_all=1)
         ts.flush()
-        html = _html(scope, "fw_links_ui")
+        html = _html(scope, "fw_suggest_ui")
         assert ("Accepting all also adds these members: P · Phytoplankton, "
                 "Z · Zooplankton, F · Herring, S · Seal") in html
         assert _feeding(h) == {} and _changes(h) == before
@@ -338,7 +341,7 @@ def test_accept_all_lists_members_first():
         assert len(_feeding(h)) == 4
         assert _flagged(h) == ["P", "Z", "F", "S"]
         assert _changes(h) == before + 1
-        assert "Added as members" in _html(scope, "fw_links_ui")
+        assert "Added as members" in _html(scope, "fw_suggest_ui")
 
 
 def test_accept_all_applies_directly_without_new_members():
@@ -350,7 +353,7 @@ def test_accept_all_applies_directly_without_new_members():
         scope.set_inputs(fw_accept_all=1)
         ts.flush()
         assert len(_feeding(h)) == 4
-        assert "Accepting all also adds" not in _html(scope, "fw_links_ui")
+        assert "Accepting all also adds" not in _html(scope, "fw_suggest_ui")
 
 
 def test_unticking_member_keeps_marks():
@@ -416,7 +419,7 @@ def test_confirm_after_untick_applies_nothing_and_relists():
         ts.flush()
         scope.set_inputs(fw_accept_all=1)
         ts.flush()
-        assert "adds these members: F · Herring, S · Seal" in _html(scope, "fw_links_ui")
+        assert "adds these members: F · Herring, S · Seal" in _html(scope, "fw_suggest_ui")
         scope.set_inputs(fw_members=["Z"])      # user unticks P while the box is up
         ts.flush()
         before = _changes(h)
@@ -424,7 +427,7 @@ def test_confirm_after_untick_applies_nothing_and_relists():
         ts.flush()
         assert _flagged(h) == ["Z"] and _feeding(h) == {}
         assert _changes(h) == before
-        html = _html(scope, "fw_links_ui")
+        html = _html(scope, "fw_suggest_ui")
         assert ("adds these members: P · Phytoplankton, F · Herring, S · Seal") in html
         scope.set_inputs(fw_accept_all_confirm=2)   # confirming the fresh list applies
         ts.flush()
@@ -481,10 +484,120 @@ def test_chart_renders():
     h = Harness(_marked_isa())
     with test_server(h.server) as ts:
         scope = ts.make_scope("food_web")
-        ts.flush()
+        html = _html(scope, "fw_results_extra")
+        assert "food_web-fw_chart" in html and "food_web-fw_csv" in html
         assert scope.get_output("fw_chart").status == "ok"
+
+
+def test_no_chart_or_csv_in_empty_states():
+    for ids in (set(), {"P", "Z"}):
+        h = Harness(_members_isa(ids))
+        with test_server(h.server) as ts:
+            scope = ts.make_scope("food_web")
+            assert _html(scope, "fw_results_extra") == ""
+
+
+# ---- review fix wave: I3, M6, M8, M9 -----------------------------------------
+
+class _SelectSpy:
+    """Counts link-select renders and records `update_select` calls."""
+
+    def __init__(self, monkeypatch):
+        self.renders = 0
+        self.updates: list[tuple[str, str]] = []
+        real = mod.ui.tags.select
+
+        def select(*a, **k):
+            self.renders += 1
+            return real(*a, **k)
+
+        monkeypatch.setattr(mod.ui.tags, "select", select)
+        monkeypatch.setattr(mod.ui, "update_select",
+                            lambda id, **k: self.updates.append((id, k["selected"])))
+
+
+def test_marking_keeps_link_table(monkeypatch):
+    spy = _SelectSpy(monkeypatch)
+    h = Harness(_members_isa({"P", "Z", "F"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        _html(scope, "fw_links_ui")
+        n = spy.renders
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        scope.set_inputs(fw_feed_set={"link": "Z|F|+",
+                                      "value": "target_eats_source"})
+        assert len(_feeding(h)) == 2
+        assert spy.renders == n and spy.updates == []
+
+
+def test_values_set_elsewhere_reach_selects_in_place(monkeypatch):
+    spy = _SelectSpy(monkeypatch)
+    h = Harness(_members_isa({"P", "Z", "F", "S"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        html = _html(scope, "fw_links_ui")
+        n = spy.renders
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        scope.set_inputs(fw_accept_all=1)       # all members: applies directly
+        assert len(_feeding(h)) == 4
+        assert spy.renders == n
+        # The three links Accept marked; P|Z|+ already showed the value.
+        ids = dict(spy.updates)
+        assert len(spy.updates) == 3 and set(ids.values()) == {"target_eats_source"}
+        for link_id in ids:
+            assert f'id="food_web-{link_id}"' in html
+
+
+def test_note_cleared_by_outside_change():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(fw_accept={"prey": "P", "predator": "Z"})
+        assert "Added as members" in _html(scope, "fw_suggest_ui")
+        with reactive.isolate():               # e.g. a project load
+            h.project.set(data_structure.Project.from_isa(
+                data_structure.load_sample(FIXTURE)))
+            h.bus.emit_isa_change()
+        assert "Added as members" not in _html(scope, "fw_suggest_ui")
+
+
+def test_note_survives_select_echo():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(fw_accept={"prey": "P", "predator": "Z"})
+        n = _changes(h)
+        # An `update_select` re-fires the select's change with the model value.
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        assert "Added as members" in _html(scope, "fw_suggest_ui")
+        assert _changes(h) == n
+
+
+def test_accept_all_hidden_without_suggestions():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "food_web-fw_accept_all" in _html(scope, "fw_suggest_ui")
+    h = Harness(_marked_isa())
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "fw_accept_all" not in _html(scope, "fw_suggest_ui")
+
+
+def test_accessible_labels():
     h = Harness(_members_isa({"P", "Z"}))
     with test_server(h.server) as ts:
         scope = ts.make_scope("food_web")
-        ts.flush()
-        assert scope.get_output("fw_chart").status == "ok"
+        assert 'class="visually-hidden">Food-web members' in _html(scope, "fw_members_ui")
+        assert 'aria-label="P · Phytoplankton + → Z · Zooplankton"' \
+            in _html(scope, "fw_links_ui")
+        assert 'aria-label="Accept: Z · Zooplankton eats P · Phytoplankton"' \
+            in _html(scope, "fw_suggest_ui")
+    h = Harness(_marked_isa())
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        html = _html(scope, "fw_summary")
+        assert "(top K)" in html and "(top impact)" in html

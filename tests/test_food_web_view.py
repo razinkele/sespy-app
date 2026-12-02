@@ -37,6 +37,12 @@ def test_highlight_ties_and_all_zero():
     assert not any(r["hot"] for r in v.food_web_rows({"rows": [_row("A")]}, _t))
 
 
+def test_top_flags_split_k_and_impact():
+    s = {"rows": [_row("A", K=2.0), _row("B", K=1.0, impact=3.0), _row("C")]}
+    rows = {r["id"]: (r["top_k"], r["top_impact"]) for r in v.food_web_rows(s, _t)}
+    assert rows == {"A": (True, False), "B": (False, True), "C": (False, False)}
+
+
 def test_csv_round_trip_crlf_and_formula_guard():
     s = {"rows": [_row("A", label="=SUM(1)", level=None, role="unplaced",
                        K=1.23456789),
