@@ -111,16 +111,19 @@ def test_rerender_does_not_emit_again():
     h = Harness()
     with test_server(h.server) as ts:
         scope = ts.make_scope("food_web")
-        scope.set_inputs(fw_members=[])
+        scope.set_inputs(fw_members=[], fw_select_all=0)
         ts.flush()
-        scope.set_inputs(fw_members=["P", "Z"])
+        scope.set_inputs(fw_select_all=1)
         ts.flush()
         n = _changes(h)
-        _html(scope, "fw_members_ui")            # re-render with the same value
-        scope.set_inputs(fw_members=["P", "Z"])  # the group writes the same value back
+        assert _flagged(h) == ["P", "Z", "F", "S"]
+        scope.set_inputs(fw_select_all=2)        # second press: nothing differs
         ts.flush()
         assert _changes(h) == n
-        assert _flagged(h) == ["P", "Z"]
+        scope.set_inputs(fw_members=["P", "Z", "F", "S"])  # group writes same value back
+        ts.flush()
+        assert _changes(h) == n
+        assert _flagged(h) == ["P", "Z", "F", "S"]
 
 
 def test_edit_keeps_other_fields_and_connections():
@@ -138,3 +141,161 @@ def test_edit_keeps_other_fields_and_connections():
         assert after.connections == before.connections
         assert [dataclasses.replace(e, food_web=False) for e in after.elements] \
             == before.elements
+
+
+# ---- Feeding links and suggestions (A2) -------------------------------------
+
+SEED = dict(fw_members=[], fw_select_all=0, fw_accept_all=0,
+            fw_accept_all_confirm=0,
+            fw_feed_set={"link": "", "value": ""},
+            fw_accept={"prey": "", "predator": ""})
+
+
+def _members_isa(ids):
+    isa = data_structure.load_sample(FIXTURE)
+    return data_structure.IsaData(
+        elements=[dataclasses.replace(e, food_web=e.id in ids)
+                  for e in isa.elements],
+        connections=isa.connections)
+
+
+def _feeding(h) -> dict[str, str]:
+    with reactive.isolate():
+        return {f"{c.source}|{c.target}|{c.polarity}": c.feeding
+                for c in h.project.get().isa_data.connections if c.feeding}
+
+
+def test_link_rows_only_between_members():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        html = _html(scope, "fw_links_ui")
+        assert "P|Z|+" in html and "Z|P|-" in html
+        assert "Z|F|+" not in html and "F|S|+" not in html
+
+
+def test_select_sets_feeding_value():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        before = _changes(h)
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        ts.flush()
+        assert _feeding(h) == {"P|Z|+": "target_eats_source"}
+        assert _changes(h) == before + 1
+        assert "Zooplankton eats Phytoplankton" in _html(scope, "fw_links_ui")
+
+
+def test_suggestions_banner_counts_pairs():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        assert "4 likely feeding links found" in _html(scope, "fw_links_ui")
+
+
+def test_accept_marks_plus_link_and_adds_members():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        before = _changes(h)
+        scope.set_inputs(fw_accept={"prey": "P", "predator": "Z"})
+        ts.flush()
+        assert _feeding(h) == {"P|Z|+": "target_eats_source"}
+        assert _flagged(h) == ["P", "Z"]
+        assert _changes(h) == before + 1
+        html = _html(scope, "fw_links_ui")
+        assert "Added as members: P · Phytoplankton, Z · Zooplankton" in html
+        assert "3 likely feeding links found" in html
+
+
+def test_accept_all_lists_members_first():
+    h = Harness()
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        before = _changes(h)
+        scope.set_inputs(fw_accept_all=1)
+        ts.flush()
+        html = _html(scope, "fw_links_ui")
+        assert ("Accepting all also adds these members: P · Phytoplankton, "
+                "Z · Zooplankton, F · Herring, S · Seal") in html
+        assert _feeding(h) == {} and _changes(h) == before
+        scope.set_inputs(fw_accept_all_confirm=1)
+        ts.flush()
+        assert len(_feeding(h)) == 4
+        assert _flagged(h) == ["P", "Z", "F", "S"]
+        assert _changes(h) == before + 1
+        assert "Added as members" in _html(scope, "fw_links_ui")
+
+
+def test_accept_all_applies_directly_without_new_members():
+    h = Harness(_members_isa({"P", "Z", "F", "S"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        scope.set_inputs(fw_accept_all=1)
+        ts.flush()
+        assert len(_feeding(h)) == 4
+        assert "Accepting all also adds" not in _html(scope, "fw_links_ui")
+
+
+def test_unticking_member_keeps_marks():
+    h = Harness(_members_isa({"P", "Z", "F"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        ts.flush()
+        scope.set_inputs(fw_members=["F"])
+        ts.flush()
+        assert _flagged(h) == ["F"]
+        assert _feeding(h) == {"P|Z|+": "target_eats_source"}
+        assert "P|Z|+" not in _html(scope, "fw_links_ui")
+
+
+def test_mark_follows_link_after_edit():
+    h = Harness(_members_isa({"P", "Z", "F"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        with reactive.isolate():
+            cur = h.project.get()
+            isa = cur.isa_data
+            h.project.set(cur.replace(isa_data=data_structure.IsaData(
+                elements=isa.elements,
+                connections=[c for c in isa.connections
+                             if (c.source, c.target) != ("P", "Z")])))
+        scope.set_inputs(fw_feed_set={"link": "Z|F|+",
+                                      "value": "source_eats_target"})
+        ts.flush()
+        assert _feeding(h) == {"Z|F|+": "source_eats_target"}
+
+
+def test_feed_set_same_value_emits_nothing():
+    h = Harness(_members_isa({"P", "Z"}))
+    with test_server(h.server) as ts:
+        scope = ts.make_scope("food_web")
+        scope.set_inputs(**SEED)
+        ts.flush()
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+", "value": ""})
+        ts.flush()
+        assert _feeding(h) == {} and _changes(h) == 0
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source"})
+        ts.flush()
+        n = _changes(h)
+        scope.set_inputs(fw_feed_set={"link": "P|Z|+",
+                                      "value": "target_eats_source",
+                                      "again": 1})
+        ts.flush()
+        assert _changes(h) == n
