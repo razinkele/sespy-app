@@ -495,9 +495,11 @@ def test_recovers_cutover_logs_left_in_incoming(fake):
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == payload
     assert not (fake.app / "sespy" / "logs").exists()
     assert not (fake.app / "sespy_app.incoming").exists()
-    prologue = [c for c in fake.calls("ssh") if "rescue_logs sespy_app.incoming" in c]
+    # The swap's undo path also names rescue_logs; only step 3 clears all four.
+    prologue = [c for c in fake.calls("ssh")
+                if "rm -rf sespy_app.old sespy_app.incoming sespy.old sespy.incoming" in c]
     assert len(prologue) == 1
-    assert "rm -rf sespy_app.old sespy_app.incoming sespy.old sespy.incoming" in prologue[0]
+    assert "rescue_logs sespy_app.incoming" in prologue[0]
 
 
 def test_recovers_pre_cutover_logs_left_in_incoming(fake):
@@ -759,6 +761,67 @@ def test_sudo_test_success_lines_accepted_by_check_live(fake):
     assert check_live.check_perms("\n".join(perms)) == []
 
 
+def _symlink_or_skip(target: Path, link: Path) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=target.is_dir())
+    except (OSError, NotImplementedError) as exc:  # Windows without the privilege
+        pytest.skip(f"cannot create symlinks here: {exc}")
+
+
+def _symlinked_live(fake: Fake, where: str) -> None:
+    """Live files whose permissions stat cannot vouch for: one file, or the
+    live directory itself, is a symlink to a real path elsewhere."""
+    real = fake.server / "real" / "data"
+    real.mkdir(parents=True)
+    for n in OVERRIDE_NAMES:
+        (real / n).write_text("{}", encoding="utf-8")
+    if where == "file":
+        fake.live_files()
+        target = fake.live_dir / OVERRIDE_NAMES[0]
+        target.unlink()
+        _symlink_or_skip(real / OVERRIDE_NAMES[0], target)
+    else:
+        fake.live_dir.parent.mkdir(parents=True, exist_ok=True)
+        (fake.live_dir.parent / "VERSION_INFO.json").write_text('{"version": "1.35.6"}')
+        _symlink_or_skip(real, fake.live_dir)
+    fake.settings(f"SESPY_R_DATA_DIR={fake.live_posix}\n")
+
+
+@pytest.mark.parametrize("where", ["file", "dir"])
+def test_symlinked_live_path_aborts_before_upload(fake, where):
+    """GNU stat reports a link, not its target, so a readable-looking link
+    could pass while user shiny cannot reach the target (razinkele/SESPy#35).
+    Without a real read check (DEPLOY_SUDO_TEST) the pre-flight refuses."""
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, where)
+    cp = fake.run()
+    assert cp.returncode == 2, fake.out
+    assert "symlink" in fake.out and "DEPLOY_SUDO_TEST=1" in fake.out, fake.out
+    assert fake.incoming_scps() == [], "uploaded despite the symlink"
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+
+
+def test_symlinked_live_path_only_warns_under_rollback(fake):
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, "file")
+    _ok(fake.run("--rollback"), fake)
+    assert "symlink" in fake.out and "WARNING" in fake.out, fake.out
+
+
+def test_symlinked_live_path_passes_with_sudo_read_test(fake):
+    """A real read as user shiny follows the link, so it is accepted."""
+    fake.new_layout(db=b"DB")
+    _symlinked_live(fake, "file")
+    _ok(fake.run(DEPLOY_SUDO_TEST="1", STUB_SUDO_OK="1"), fake)
+
+
+def test_perms_stat_follows_links(fake):
+    """stat -L: the mode reported is the target's, never the link's 777."""
+    fake.settings_on()
+    _ok(fake.run(), fake)
+    assert any("stat -L -c" in c for c in fake.calls("ssh"))
+
+
 def test_repo_root_override_deploys_other_checkout(fake):
     """Rollback mechanics, app version to app version: the CURRENT script
     deploys an older sespy-app worktree with the library tag it pins."""
@@ -855,6 +918,95 @@ def test_failing_swap_step_aborts(fake):
     assert (fake.app / "app.py").read_text() == "print('old app')\n", "app.py replaced by a failed swap"
     assert not (fake.app / "restart.txt").exists()
     assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+
+
+def _worker_recreates(pkg: str) -> str:
+    """Remote prelude: right after the swap renames PKG to PKG.old, a worker
+    writes feedback and recreates a non-empty PKG/logs, so the pair's second
+    rename (mv -T PKG.incoming PKG) fails for real (razinkele/SESPy#37)."""
+    return f'''mv() {{
+  command mv "$@" || return
+  if [ "$*" = "-T {pkg} {pkg}.old" ]; then
+    mkdir -p {pkg}/logs && printf WORKER > {pkg}/logs/feedback.db
+  fi
+}}'''
+
+
+def _old_release(fake: Fake) -> None:
+    fake.new_layout(db=b"DB")
+    fake.put("app.py", "print('old app')\n")
+    fake.put("sespy/old_lib.py", "OLD")
+    fake.put("sespy_app/old_app.py", "OLD")
+
+
+# Remote prelude: the last step of swap_pairs (app.py) fails after both
+# package pairs went in, so the undo must take BOTH new packages back out.
+_APP_PY_RENAME_FAILS = """mv() {
+  if [ "$*" = "-f app.py.incoming app.py" ]; then echo "mv: injected failure" >&2; return 1; fi
+  command mv "$@"
+}"""
+
+
+def _assert_old_release_back(fake: Fake, worker_store: bool = True) -> None:
+    assert (fake.app / "sespy_app" / "old_app.py").exists(), "old sespy_app not restored"
+    assert "0.9.0" in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy" / "old_lib.py").exists(), "old sespy not restored"
+    assert "1.17.9" in (fake.app / "sespy" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+    assert (fake.app / "app.py").read_text() == "print('old app')\n"
+    assert not (fake.app / "restart.txt").exists()
+    rescued = _rescued(fake)
+    if worker_store:
+        assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"WORKER", rescued
+    else:
+        assert rescued == [], rescued
+
+
+@pytest.mark.parametrize("pkg", ["sespy", "sespy_app"])
+def test_failed_second_rename_restores_previous_release(fake, pkg):
+    """A pair's second rename fails (a worker recreated PKG/logs): the swap
+    undoes both pairs, so the old app runs on the old library with the live
+    feedback store, and the worker's stray store is kept aside."""
+    _old_release(fake)
+    cp = fake.run(STUB_SSH_PRELUDE=_worker_recreates(pkg))
+    assert cp.returncode != 0
+    assert "the swap on" in fake.out and "previous release was restored" in fake.out, fake.out
+    _assert_old_release_back(fake)
+    # A plain rerun then completes the deploy from that state.
+    _ok(fake.run(), fake)
+    assert '__version__ = "1.0.0"' in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+    for leftover in ("sespy_app.old", "sespy_app.incoming", "sespy.old", "sespy.incoming"):
+        assert not (fake.app / leftover).exists(), leftover
+
+
+def test_failed_app_py_rename_restores_both_packages(fake):
+    _old_release(fake)
+    cp = fake.run(STUB_SSH_PRELUDE=_APP_PY_RENAME_FAILS)
+    assert cp.returncode != 0
+    assert "previous release was restored" in fake.out, fake.out
+    _assert_old_release_back(fake, worker_store=False)
+    _ok(fake.run(), fake)
+    assert '__version__ = "1.0.0"' in (fake.app / "sespy_app" / "__init__.py").read_text()
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+
+
+def test_undo_keeps_original_store_over_worker_replacement(fake):
+    """A worker recreates sespy_app/logs right after the store moved into
+    sespy_app.incoming; that replacement then travels into sespy_app.old.
+    When the swap is undone, the ORIGINAL store must be live again and the
+    replacement set aside, not the other way round (CodeRabbit, PR #8)."""
+    _old_release(fake)
+    prelude = """mv() {
+  if [ "$*" = "-f app.py.incoming app.py" ]; then echo "mv: injected failure" >&2; return 1; fi
+  command mv "$@" || return
+  if [ "$*" = "-T sespy_app/logs sespy_app.incoming/logs" ]; then
+    mkdir -p sespy_app/logs && printf WORKER > sespy_app/logs/feedback.db
+  fi
+}"""
+    cp = fake.run(STUB_SSH_PRELUDE=prelude)
+    assert cp.returncode == 9, fake.out
+    _assert_old_release_back(fake)
 
 
 def test_settings_create_failure_still_restarts(fake):

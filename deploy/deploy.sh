@@ -379,7 +379,11 @@ else
           add_path "/"
         done
         quoted_paths="$(printf "'%s' " "${STAT_PATHS[@]}")"
-        stat_cmd="stat -c 'stat %a %U %G %n' $quoted_paths"
+        # stat -L reports a link's target, and every symlink among the files
+        # and parents is named: the target's own parents are not in the list,
+        # so stat cannot vouch for a linked path (razinkele/SESPy#35). The
+        # sudo read test below follows links, so it is not affected.
+        stat_cmd="for p in $quoted_paths; do if [ -L \"\$p\" ]; then echo \"symlink \$p\"; fi; done; stat -L -c 'stat %a %U %G %n' $quoted_paths"
         if [ "${DEPLOY_SUDO_TEST:-}" = 1 ]; then
           remote="if sudo -n -u shiny true 2>/dev/null; then
             for f in ${FILES[*]}; do
@@ -390,6 +394,16 @@ else
           remote="$stat_cmd"
         fi
         ssh "$SERVER" "$remote" > "$LIVE/perms.txt" 2>/dev/null || true
+        links="$(sed -n 's/^symlink //p' "$LIVE/perms.txt" | tr -d '\r')"
+        if [ -n "$links" ]; then
+          what="live path(s) are symlinks, so stat cannot check that user shiny can reach their targets: $(printf '%s ' $links)"
+          if [ "$ROLLBACK" = 1 ]; then
+            echo "    ! WARNING: $what(continuing: --rollback)" >&2
+          else
+            echo "!! $what. Rerun with DEPLOY_SUDO_TEST=1 (a real read as user shiny; needs passwordless sudo -u shiny on the server, otherwise the stat check runs again), or point SESPY_R_DATA_DIR at the real path. Aborting before upload (set SESPY_SKIP_LIVE_CHECK=\"<reason>\" to override)." >&2
+            exit 2
+          fi
+        fi
       fi
       CHECK_ARGS+=(--live "$(native_path "$LIVE")" --perms "$(native_path "$LIVE/perms.txt")")
     fi
@@ -562,13 +576,53 @@ fi
 #      rescued before those dirs are deleted, and a sespy/logs that an
 #      old-code worker recreated inside the new library is moved aside.
 #    mv -T fails (instead of nesting the package) if a worker recreated a
-#    package dir in the instant between a pair's two renames. Any failure
-#    stops the chain; the next run's step 3 repairs what it left.
+#    package dir in the instant between a pair's two renames.
+#    A failure from the logs move up to app.py (swap_pairs) undoes the swap
+#    there and then (undo_swap, razinkele/SESPy#37): BOTH pairs go back, not
+#    just the failed one, because app.py is still the old one and the new
+#    sespy_app may need the new library; the feedback store returns to its
+#    home and a worker's recreated store is set aside, as in step 3. The
+#    .incoming dirs stay for the next run's step 3 to clear. Only if the
+#    undo itself fails is the repair left to that rerun.
 scp -rq "$STAGE/sespy_app" "$SERVER:$APP_DIR/sespy_app.incoming"
 scp -rq "$STAGE/sespy" "$SERVER:$APP_DIR/sespy.incoming"
 scp -q "$STAGE/app.py" "$SERVER:$APP_DIR/app.py.incoming"
 swap_rc=0
 ssh "$SERVER" "$REMOTE_RESCUE
+$REMOTE_RESTORE
+app_swapped=0
+lib_swapped=0
+swap_pairs() {
+  if [ -d sespy_app/logs ]; then mv -T sespy_app/logs sespy_app.incoming/logs;
+  elif [ -d sespy/logs ]; then mv -T sespy/logs sespy_app.incoming/logs; fi &&
+  if [ -e sespy_app ]; then mv -T sespy_app sespy_app.old; fi &&
+  mv -T sespy_app.incoming sespy_app &&
+  app_swapped=1 &&
+  if [ -e sespy ]; then mv -T sespy sespy.old; fi &&
+  mv -T sespy.incoming sespy &&
+  lib_swapped=1 &&
+  mv -f app.py.incoming app.py
+}
+undo_swap() {
+  if [ \"\$lib_swapped\" = 1 ]; then mv -T sespy sespy.incoming || return; fi
+  if [ \"\$app_swapped\" = 1 ]; then mv -T sespy_app sespy_app.incoming || return; fi
+  check_restore sespy_app && check_restore sespy &&
+  restore_old sespy_app && restore_old sespy &&
+  if [ -d sespy_app ]; then home=sespy_app; else home=sespy; fi &&
+  # The original store is in sespy_app.incoming/logs once the logs move ran;
+  # a store at home now was recreated by a worker meanwhile (possibly
+  # carried back in by restore_old), so it goes aside and the original
+  # returns. Exit 10, not 9, if the original cannot be put back.
+  if [ -e sespy_app.incoming/logs ]; then
+    if [ -e \"\$home/logs\" ]; then
+      aside_logs \"\$home\" 'was recreated by a worker during the swap' || return;
+    fi;
+    mkdir -p \"\$home\" && mv -T sespy_app.incoming/logs \"\$home/logs\" || return;
+  fi &&
+  rescue_logs sespy.incoming \"\$home\" &&
+  rescue_logs sespy_app.old \"\$home\" &&
+  rescue_logs sespy.old \"\$home\"
+}
   cd '$APP_DIR' &&
   if [ -e sespy_app.retired ]; then echo '!! $RETIRED' >&2; exit 6; fi &&
   if $NEW_LAYOUT; then
@@ -577,20 +631,22 @@ ssh "$SERVER" "$REMOTE_RESCUE
     if [ -e sespy_app/__init__.py ]; then aside_logs sespy '$HALF_WHY';
     else echo '!! $TWO_STORES' >&2; exit 3; fi;
   fi &&
-  if [ -d sespy_app/logs ]; then mv -T sespy_app/logs sespy_app.incoming/logs;
-  elif [ -d sespy/logs ]; then mv -T sespy/logs sespy_app.incoming/logs; fi &&
-  if [ -e sespy_app ]; then mv -T sespy_app sespy_app.old; fi &&
-  mv -T sespy_app.incoming sespy_app &&
-  if [ -e sespy ]; then mv -T sespy sespy.old; fi &&
-  mv -T sespy.incoming sespy &&
-  mv -f app.py.incoming app.py &&
+  if ! swap_pairs; then
+    if undo_swap; then exit 9; else exit 10; fi;
+  fi &&
   rescue_logs sespy_app.old sespy_app &&
   rescue_logs sespy.old sespy_app &&
   if [ -e sespy/logs ]; then aside_logs sespy 'was recreated by a worker still running the old code'; fi &&
   rm -rf sespy_app.old sespy.old &&
   rm -rf '$APP_DIR/__pycache__' '$APP_DIR/docs/screenshots'
 " || swap_rc=$?
-if [ "$swap_rc" -ne 0 ]; then
+if [ "$swap_rc" -eq 9 ]; then
+  echo "!! the swap on ${SERVER} failed and was undone: the previous release was restored (both packages, app.py untouched, feedback store back in place; any store set aside is named above). Nothing was reloaded. Rerun deploy/deploy.sh once the cause is fixed." >&2
+  exit "$swap_rc"
+elif [ "$swap_rc" -eq 10 ]; then
+  echo "!! the swap on ${SERVER} failed and undoing it failed too (see above); restart.txt was not touched. Rerun deploy/deploy.sh: its step 3 repairs a half-done swap." >&2
+  exit "$swap_rc"
+elif [ "$swap_rc" -ne 0 ]; then
   echo "!! the swap on ${SERVER} failed (exit $swap_rc); the settings file and restart.txt were not touched (app.py is renamed only after both package pairs). Rerun deploy/deploy.sh: its step 3 repairs a half-done swap." >&2
   exit "$swap_rc"
 fi
