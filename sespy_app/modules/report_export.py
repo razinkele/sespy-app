@@ -95,6 +95,15 @@ def report_export_server(
     # them). The Regional Context section needs a snapshot; its files are
     # recorded in `reference_reads` only when a section is actually generated.
 
+    if translator is not None:
+        # The panel UI is built once, in the startup language, before any
+        # session picks its own; set the label from the session's language
+        # and again on every switch (translator.t subscribes to it).
+        @reactive.effect
+        def _context_label():
+            ui.update_checkbox("include_regional_context",
+                               label=translator.t("modules.report_context.include_context"))
+
     def _regional_kwargs(proj: Project) -> dict:
         with reactive.isolate():
             wanted = bool(input.include_regional_context())

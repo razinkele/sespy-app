@@ -303,6 +303,28 @@ def test_back_drops_pending_of_the_left_visit():
         assert wiz.rows() == ["", ""]
 
 
+def test_remove_drops_a_saved_row_and_next_saves_the_rest():
+    """razinkele/SESPy#38: back on a step with saved answers, Remove did
+    nothing (the row count floored at the saved count), so Next saved every
+    row again. As in R, where clicking a saved answer removes it, Remove now
+    drops the last row even if it is saved, and Next saves what is shown."""
+    with _wizard() as wiz:
+        wiz.to_drivers()
+        wiz.type(0, "Tourism")
+        wiz.click("add_drivers")
+        wiz.type(1, "Fishing")
+        wiz.click("wizard_next")
+        wiz.click("wizard_back")
+        assert wiz.rows() == ["Tourism", "Fishing"]
+        wiz.click("remove_drivers")
+        assert wiz.rows() == ["Tourism"]
+        wiz.click("wizard_next")
+        assert wiz.export("answers")["drivers"] == ["Tourism"]
+        # A later visit shows only what was saved.
+        wiz.click("wizard_back")
+        assert wiz.rows() == ["Tourism"]
+
+
 def test_remove_drops_pending_at_or_above_new_count():
     with _wizard() as wiz:
         wiz.to_drivers()
