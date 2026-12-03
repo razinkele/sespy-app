@@ -6,6 +6,17 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.4.2] — 2026-12-03
+
+Library update to `sespy` 1.23.1.
+
+### Fixed
+- **Excel column names now match in any case**, as the Import Data help and the manual already said. Before, only sheet names were matched that way: a Connections sheet with `SOURCE`, `MAGNITUDE` or `DELAY`, or an Elements sheet with `ID` or `LABEL`, had those columns ignored without a warning. The magnitude headers listed for 1.4.1 are now accepted in any case too. A column spelled exactly as listed is still preferred over one that matches only when case is ignored, so workbooks that imported correctly before give the same result.
+- **A magnitude column mixing TRUE/FALSE with numbers** is reported as an error on every server; with some pandas versions a TRUE could slip through as a weight of 1.
+
+### Changed
+- **Library pinned to `sespy` 1.23.1.**
+
 ## [1.4.1] — 2026-12-03
 
 Library update to `sespy` 1.23.0.
