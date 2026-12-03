@@ -6,6 +6,13 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-03
+
+Library update to `sespy` 1.23.0.
+
+### Changed
+- **Library pinned to `sespy` 1.23.0.** Excel import reads an optional magnitude column (headers `magnitude`, `Magnitude`, `numeric_weight` or `Numeric weight`) into a numeric weight on each connection. The app has no control for weights yet; an imported weight is kept when you edit the connection. A model with any weight is saved in a newer format (schema 11) that older SESPy versions warn about; models without weights are saved as before.
+
 ## [1.4.0] — 2026-12-02
 
 A Food Web panel: trophic levels and keystone species.
