@@ -610,7 +610,7 @@ $REMOTE_RESTORE
   restore_old sespy_app &&
   restore_old sespy &&
   if [ -e .feedback-store-handoff ]; then
-    if [ -e sespy_app.incoming/logs ]; then
+    if [ -e sespy_app.incoming/logs ] && $INSTALLED_MARKED; then
       if [ -e sespy_app/logs ]; then aside_logs sespy_app 'was created by a worker while the store sat in sespy_app.incoming'; fi &&
       if [ -e logs ]; then aside_logs . 'appeared while the store sat in sespy_app.incoming'; fi &&
       mv -T sespy_app.incoming/logs logs;
@@ -745,7 +745,7 @@ undo_swap() {
   rescue_logs sespy.old \"\$home\" &&
   if [ \"\$mig\" = 1 ] && [ -e sespy_app/logs ]; then
     aside_logs sespy_app 'was recreated by a worker during the swap, beside the store in $APP_DIR/logs' || return;
-  fi;
+  fi &&
   rm -f .feedback-store-handoff
 }
   cd '$APP_DIR' &&

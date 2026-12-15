@@ -2599,3 +2599,21 @@ def test_rollback_dying_after_store_handoff_is_repaired(fake, worker):
     else:
         assert rescued == []
     assert (fake.app / "sespy_app" / "feedback_store.py").read_text() == UNMARKED_STORE
+
+
+def test_undo_swap_failure_keeps_handoff_record():
+    """undo_swap must clear .feedback-store-handoff only after its own chain
+    succeeded: a `;` before the rm would hide a failed undo (exit 9 instead of
+    10) and delete the record the next run needs to put the store back."""
+    text = (Path(__file__).resolve().parents[1] / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    body = text.split("undo_swap() {", 1)[1].split("\n}", 1)[0]
+    tail = body.rstrip().splitlines()[-2:]
+    assert tail[0].strip() == "fi &&", tail
+    assert tail[1].strip() == "rm -f .feedback-store-handoff", tail
+
+
+def test_handoff_record_acted_on_only_beside_marker_code():
+    """A stale handoff record must not move a store to $APP_DIR/logs while the
+    installed code cannot read it there."""
+    text = (Path(__file__).resolve().parents[1] / "deploy" / "deploy.sh").read_text(encoding="utf-8")
+    assert "if [ -e sespy_app.incoming/logs ] && $INSTALLED_MARKED; then" in text
