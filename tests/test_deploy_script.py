@@ -234,7 +234,8 @@ class Fake:
     def _env(self) -> dict[str, str]:
         env = dict(os.environ)
         for k in ("DEPLOY_REPO_ROOT", "DEPLOY_LIBRARY_ROOT", "DEPLOY_MOSAIC_DIR", "DEPLOY_SUDO_TEST",
-                  "SESPY_SKIP_LIVE_CHECK", "STUB_EXIT", "SESPY_R_DATA_DIR", "MONOLITH_ROOT"):
+                  "SESPY_SKIP_LIVE_CHECK", "STUB_EXIT", "SESPY_R_DATA_DIR", "MONOLITH_ROOT",
+                  "DEPLOY_STORE_MIGRATE_MIN_AGE_MIN", "SESPY_FEEDBACK_DB"):
             env.pop(k, None)
         env.update(
             DEPLOY_SERVER=SERVER,
@@ -2535,3 +2536,66 @@ def test_rollback_to_monolith_hands_over_app_logs_beside_markerless_code(fake):
     assert (fake.app / "sespy" / "logs" / "feedback.db").read_bytes() == LIVE_DB
     assert not (fake.app / "logs").exists()
     assert _rescued(fake) == []
+
+
+def test_directory_named_feedback_db_is_not_the_store(fake):
+    """An app-dir logs/feedback.db that is not a regular file is not the
+    store (the app's is_file() agrees): with a migration due it is an
+    obstruction, so the deploy aborts before any change; the package store
+    is never set aside in its favour."""
+    _old_release(fake)
+    _install_store(fake)
+    _stage_store(fake)
+    (fake.app / "logs" / "feedback.db").mkdir(parents=True)
+    before = _server_snapshot(fake)
+    cp = fake.run()
+    assert cp.returncode == 2, fake.out
+    assert "holds no feedback.db" in fake.out, fake.out
+    assert _server_snapshot(fake) == before
+    assert (fake.app / "logs" / "feedback.db").is_dir()
+
+
+def test_half_cutover_with_store_and_restorable_old_package(fake):
+    """A redeploy over a half-done cutover (monolith sespy/, store at
+    $APP_DIR/logs) died with sespy_app renamed to sespy_app.old: that is the
+    split layout, not a monolith. The rerun restores it and completes."""
+    _split_with_app_dir_store(fake)
+    fake.put("sespy/__init__.py", '__version__ = "1.17.1"\n')
+    fake.put("sespy/modules/__init__.py", "")
+    (fake.app / "sespy_app").rename(fake.app / "sespy_app.old")
+    _stage_store(fake)
+    _ok(fake.run(), fake)
+    assert "beside the monolith" not in fake.out
+    assert (fake.app / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert not (fake.app / "sespy" / "modules").exists()
+    assert not (fake.app / "sespy_app.old").exists()
+    assert '__version__ = "1.0.0"' in (fake.app / "sespy_app" / "__init__.py").read_text()
+
+
+@pytest.mark.parametrize("worker", [False, True], ids=["quiet", "worker_wrote"])
+def test_rollback_dying_after_store_handoff_is_repaired(fake, worker):
+    """A rollback (staged code without the marker) dies right after
+    mv -T logs sespy_app.incoming/logs, before any rename; a marker worker may
+    then create sespy_app/logs. The record .feedback-store-handoff lets the
+    rerun's step 3 put the ORIGINAL back (the worker's store goes aside), and
+    the rerun then hands it to the old package."""
+    _migrated(fake)
+    _stage_store(fake, marked=False)
+    write = "mkdir -p sespy_app/logs && printf WORKER > sespy_app/logs/feedback.db; " if worker else ""
+    prelude = ('mv() { command mv "$@" || return; '
+               'if [ "$*" = "-T logs sespy_app.incoming/logs" ]; then ' + write + "exit 1; fi; }")
+    cp = fake.run("--rollback", STUB_SSH_PRELUDE=prelude)
+    assert cp.returncode != 0, fake.out
+    assert (fake.app / ".feedback-store-handoff").exists()
+    assert (fake.app / "sespy_app.incoming" / "logs" / "feedback.db").read_bytes() == APP_STORE["feedback.db"]
+    _ok(fake.run("--rollback"), fake)
+    for name, data in APP_STORE.items():
+        assert (fake.app / "sespy_app" / "logs" / name).read_bytes() == data, name
+    assert not (fake.app / "logs").exists()
+    assert not (fake.app / ".feedback-store-handoff").exists()
+    rescued = _rescued(fake)
+    if worker:
+        assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"WORKER", rescued
+    else:
+        assert rescued == []
+    assert (fake.app / "sespy_app" / "feedback_store.py").read_text() == UNMARKED_STORE

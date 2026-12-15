@@ -34,6 +34,21 @@ Known residual: a worker that picked the package path just before the deploy
 moves `sespy_app/logs` to `<app dir>/logs` can still write one row into a
 recreated `sespy_app/logs`. That row is not lost: the next deploy sets that
 directory aside as `logs.rescued-<timestamp>` for a manual merge.
+
+`SESPY_FEEDBACK_DB`: if the workers' environment sets it, the app uses that
+path for every save and ignores both default paths, so the site manages that
+store itself. The deploy and rollback scripts cannot see the workers'
+environment and only move the default store. Keep such a path outside
+`sespy_app/` (a path inside it is swapped away with the package) and outside
+`<app dir>/logs` (the scripts would treat a file there as the default store:
+a rerun of `rollback_to_monolith.sh`, for example, adopts a
+`logs/feedback.db` while `sespy_app.retired` exists). Not checked in code.
+
+If a rollback swap dies after moving `<app dir>/logs` into
+`sespy_app.incoming/logs`, it leaves the record `<app dir>/.feedback-store-handoff`.
+The next run of `deploy/deploy.sh` (the same rollback command) puts the
+original store back first, and sets aside any store a worker created at
+`sespy_app/logs` meanwhile. Do not delete the record by hand.
 A `logs/feedback.db` that turns up while older code (without the line) is
 installed beside `sespy_app/logs` is not the store; the deploy sets it aside
 as `logs.rescued-<timestamp>`. The app itself never creates
@@ -173,11 +188,26 @@ two directories holds the live feedback store and the other a stale one.
 Running an older tree's own `deploy.sh` over an interrupted rollback can
 create this state. Never `rm -rf` either directory.
 
-If `<app dir>/logs/feedback.db` exists, the store had migrated
-(razinkele/SESPy#36) and that is the live store: neither directory's
-`logs/` holds it, so either one may go. Use step 3 or step 4 below on one
-of them (it sets that directory's `logs/` aside, if any, and renames it),
-then rerun step 3 of section B; it moves `<app dir>/logs` to `sespy/logs`.
+If `<app dir>/logs/feedback.db` exists, the store may have migrated
+(razinkele/SESPy#36). Do not pick a directory at random: the rerun adopts
+`<app dir>/logs` only if the directory it retires has the marker line or
+has no `logs/`.
+
+1. Check the history first, as in steps 1 and 2 below, but include
+   `logs/feedback.db`:
+   `sqlite3 -readonly logs/feedback.db "select count(*), max(created_at) from feedback"`
+2. Find which tree has the marker:
+   `grep -l 'feedback-store-home: app-dir' sespy_app/feedback_store.py sespy_app.retired/feedback_store.py`
+3. If `logs/feedback.db` holds the full history, KEEP the tree that has
+   the marker and set the other one aside with step 3 or step 4 below. If
+   neither tree has the marker, keep either one, but first set aside the
+   `logs/` of the tree you keep:
+   `mv -T <kept tree>/logs logs.rescued-$(date +%Y%m%d%H%M%S)`.
+   Then rerun step 3 of section B. It moves `<app dir>/logs` to
+   `sespy/logs`.
+4. If one of the package `logs/` holds the full history instead, go on
+   with the steps below. Set `<app dir>/logs` aside first:
+   `mv -T logs logs.rescued-$(date +%Y%m%d%H%M%S)`
 
 Run these on the server, in the app directory (`ssh <server>`, then
 `cd <app dir>`). The first two only read.

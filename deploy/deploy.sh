@@ -53,7 +53,12 @@
 # code WITHOUT the marker (a rollback to a pre-#36 tag) moves $APP_DIR/logs
 # back into sespy_app.incoming/logs, as before. An $APP_DIR/logs without
 # feedback.db where the store should move aborts the deploy before any
-# rename. The first deploy
+# rename. "Is the store" always means a regular file
+# logs/feedback.db (the app's is_file()). A site that sets SESPY_FEEDBACK_DB
+# for the workers manages its own store: the app then never reads either
+# default path, and this script (which cannot see the workers' environment)
+# moves only the default store. Keep such a path outside sespy_app/.
+# The first deploy
 # onto the pre-split layout (sespy/ = monolith, owning sespy/logs/) moves
 # sespy/logs once into the new sespy_app/; if both sespy/logs and
 # sespy_app/logs exist in that layout the deploy aborts before any rename
@@ -504,6 +509,13 @@ rm -rf "$STAGE/.live"
 #      (no sespy_app/__init__.py, sespy/ the monolith): two feedback stores,
 #      which only a human can merge; abort before any upload or swap.
 #    - a half-uploaded app.py.incoming is removed.
+#    - .feedback-store-handoff exists: a rollback swap (staged code without
+#      the marker) died after moving $APP_DIR/logs into
+#      sespy_app.incoming/logs and before the store reached its new package.
+#      That logs/ is the ORIGINAL store: it goes back to $APP_DIR/logs (the
+#      installed code is still the marker code), and a store a worker created
+#      at sespy_app/logs meanwhile is set aside, as undo_swap does when it
+#      can. The record is then removed.
 #    - the store would migrate to $APP_DIR/logs (see the header) but an
 #      $APP_DIR/logs without feedback.db is in the way, or a store sits at
 #      $APP_DIR/logs in the genuine old layout (monolith sespy/, no
@@ -578,13 +590,13 @@ RETIRED="a monolith rollback was interrupted ($APP_DIR/sespy_app.retired exists 
 # LOGS_STRAY: pre-marker code installed beside both stores sets logs/ aside.
 INSTALLED_MARKED="grep -qsF '$STORE_MARKER' sespy_app/feedback_store.py"
 INSTALLED_AGED='[ -n "$(find sespy_app/feedback_store.py -mmin +'"$MIGRATE_MIN_AGE"' 2>/dev/null)" ]'
-WOULD_MIGRATE="[ ! -e logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -f sespy_app/logs/feedback.db ] && $INSTALLED_MARKED && $INSTALLED_AGED"
-STORE_HERE="{ [ -e logs/feedback.db ] && { $INSTALLED_MARKED || [ ! -e sespy_app/logs ]; }; }"
-LOGS_STRAY="if [ -e logs/feedback.db ] && [ -e sespy_app/logs ] && ! $INSTALLED_MARKED; then aside_logs . 'is not the store: the installed code reads only sespy_app/logs'; fi"
+WOULD_MIGRATE="[ ! -f logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -f sespy_app/logs/feedback.db ] && $INSTALLED_MARKED && $INSTALLED_AGED"
+STORE_HERE="{ [ -f logs/feedback.db ] && { $INSTALLED_MARKED || [ ! -e sespy_app/logs ]; }; }"
+LOGS_STRAY="if [ -f logs/feedback.db ] && [ -e sespy_app/logs ] && ! $INSTALLED_MARKED; then aside_logs . 'is not the store: the installed code reads only sespy_app/logs'; fi"
 DEFER_NOTE="==> feedback store stays in the package this time; it moves to $APP_DIR/logs on a deploy at least $MIGRATE_MIN_AGE min after this one (with no deploy in between). Set DEPLOY_STORE_MIGRATE_MIN_AGE_MIN lower to force it once old sessions have ended (razinkele/SESPy#36)"
 APP_LOGS_UNKNOWN="$APP_DIR/logs exists but holds no feedback.db, so the feedback store cannot move there from sespy_app/logs (razinkele/SESPy#36); it is not the store: move it away by hand, then rerun"
 APP_LOGS_MONOLITH="$APP_DIR/logs/feedback.db exists beside the monolith sespy/ (sespy/modules, no sespy_app/ installed), whose store is sespy/logs, so it is a stray from a split-layout worker that outlived a monolith rollback: rerun deploy/rollback_to_monolith.sh --run to set it aside (see deploy/ROLLBACK.md section B step 5), then rerun"
-STORE_CHECK="if [ -e logs/feedback.db ] && [ -e sespy/modules ] && [ ! -e sespy_app/__init__.py ]; then echo '!! $APP_LOGS_MONOLITH' >&2; exit 5; fi &&
+STORE_CHECK="if [ -f logs/feedback.db ] && [ -e sespy/modules ] && [ ! -e sespy_app/__init__.py ] && [ ! -e sespy_app.old/__init__.py ]; then echo '!! $APP_LOGS_MONOLITH' >&2; exit 5; fi &&
   if [ -e logs ] && $WOULD_MIGRATE; then echo '!! $APP_LOGS_UNKNOWN' >&2; exit 5; fi"
 prologue_rc=0
 ssh "$SERVER" "$REMOTE_RESCUE
@@ -597,6 +609,14 @@ $REMOTE_RESTORE
   check_restore sespy &&
   restore_old sespy_app &&
   restore_old sespy &&
+  if [ -e .feedback-store-handoff ]; then
+    if [ -e sespy_app.incoming/logs ]; then
+      if [ -e sespy_app/logs ]; then aside_logs sespy_app 'was created by a worker while the store sat in sespy_app.incoming'; fi &&
+      if [ -e logs ]; then aside_logs . 'appeared while the store sat in sespy_app.incoming'; fi &&
+      mv -T sespy_app.incoming/logs logs;
+    fi &&
+    rm -f .feedback-store-handoff;
+  fi &&
   $LOGS_STRAY &&
   if $STORE_HERE; then home=.; elif [ -d sespy_app ]; then home=sespy_app; else home=sespy; fi &&
   rescue_logs sespy_app.old \"\$home\" &&
@@ -687,7 +707,9 @@ mig=0
 store_moved=0
 swap_pairs() {
   if [ \"\$mig\" = 1 ]; then
-    if [ $STAGED_MARKER = 0 ]; then mv -T logs sespy_app.incoming/logs && store_moved=1; fi;
+    if [ $STAGED_MARKER = 0 ]; then
+      : > .feedback-store-handoff && mv -T logs sespy_app.incoming/logs && store_moved=1;
+    fi;
   elif [ -d sespy_app/logs ]; then mv -T sespy_app/logs sespy_app.incoming/logs && store_moved=1;
   elif [ -d sespy/logs ]; then mv -T sespy/logs sespy_app.incoming/logs && store_moved=1; fi &&
   if [ -e sespy_app ]; then mv -T sespy_app sespy_app.old; fi &&
@@ -722,8 +744,9 @@ undo_swap() {
   rescue_logs sespy_app.old \"\$home\" &&
   rescue_logs sespy.old \"\$home\" &&
   if [ \"\$mig\" = 1 ] && [ -e sespy_app/logs ]; then
-    aside_logs sespy_app 'was recreated by a worker during the swap, beside the store in $APP_DIR/logs';
-  fi
+    aside_logs sespy_app 'was recreated by a worker during the swap, beside the store in $APP_DIR/logs' || return;
+  fi;
+  rm -f .feedback-store-handoff
 }
   cd '$APP_DIR' &&
   if [ -e sespy_app.retired ]; then echo '!! $RETIRED' >&2; exit 6; fi &&
@@ -738,7 +761,7 @@ undo_swap() {
   if $WOULD_MIGRATE; then
     mv -T sespy_app/logs logs &&
       echo '==> feedback store moved from sespy_app/logs to $APP_DIR/logs (razinkele/SESPy#36)';
-  elif [ ! -e logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -e sespy_app/logs ]; then
+  elif [ ! -f logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -e sespy_app/logs ]; then
     echo '$DEFER_NOTE';
   fi &&
   if $STORE_HERE; then mig=1; fi &&
@@ -758,6 +781,7 @@ undo_swap() {
     aside_logs . 'was recreated by a worker after the store moved back into sespy_app/';
   fi &&
   if [ -e sespy/logs ]; then aside_logs sespy 'was recreated by a worker still running the old code'; fi &&
+  rm -f .feedback-store-handoff &&
   rm -rf sespy_app.old sespy.old &&
   rm -rf '$APP_DIR/__pycache__' '$APP_DIR/docs/screenshots'
 " || swap_rc=$?

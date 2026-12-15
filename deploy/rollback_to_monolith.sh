@@ -170,7 +170,7 @@ cd '$DEPLOY_DIR' &&
     fi;
     mv -T sespy_app sespy_app.retired;
   fi &&
-  if [ -d sespy_app.retired ] && [ -e logs/feedback.db ]; then
+  if [ -d sespy_app.retired ] && [ -f logs/feedback.db ]; then
     if grep -qsF '# feedback-store-home: app-dir' sespy_app.retired/feedback_store.py ||
       [ ! -e sespy_app.retired/logs ]; then
       if [ -e sespy_app.retired/logs ]; then aside_logs sespy_app.retired 'is a stray beside the live store in $DEPLOY_DIR/logs'; fi &&
@@ -184,7 +184,7 @@ cd '$DEPLOY_DIR' &&
     mv -T sespy_app.retired/logs sespy/logs;
   fi &&
   if [ -e sespy_app/logs ]; then aside_logs sespy_app 'was recreated by a split-layout worker that outlived the rollback'; fi &&
-  if [ -e logs/feedback.db ]; then aside_logs . 'was recreated by a split-layout worker that outlived the rollback'; fi &&
+  if [ -f logs/feedback.db ]; then aside_logs . 'was recreated by a split-layout worker that outlived the rollback'; fi &&
   if [ -e sespy_app ]; then
     rmdir sespy_app || { echo '!! $DEPLOY_DIR/sespy_app was recreated and holds more than logs/; move it away by hand, then rerun' >&2; exit 5; };
   fi &&
