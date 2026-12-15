@@ -6,6 +6,12 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 
 ## [Unreleased]
 
+### Fixed
+- **Feedback sent while a deploy swaps the app is no longer lost** (razinkele/SESPy#36). The feedback store used to live inside the `sespy_app/` package, which a deploy moves aside and replaces; a feedback submitted in that moment recreated an empty store at the old path, and its rows ended up set aside as `logs.rescued-*` instead of in the live store. The store now lives in the app directory (`<app dir>/logs/feedback.db`), outside the package, and the deploy no longer moves it. The app picks the store on every save, so running sessions follow it. The move is one deploy late on purpose: the first deploy of this release keeps the store where it is (sessions still running the previous release only know the old path), and the next deploy moves it. So the window closes from the **second** deploy that runs this code onward, not with the first. In a development checkout nothing changes.
+
+### Changed
+- **Deploy and rollback scripts know the new store home.** `deploy/deploy.sh` moves the store to `<app dir>/logs` once, as above; a rollback with `deploy.sh --rollback` to an older release moves it back into `sespy_app/logs`, and `deploy/rollback_to_monolith.sh` moves it to the monolith's `sespy/logs`. A stray store a long-lived old session writes at a former path is set aside as `logs.rescued-*`, never deleted. If an unrelated `<app dir>/logs` without `feedback.db` is in the way, the deploy stops before changing anything. See `deploy/ROLLBACK.md` (including a manual step for anyone running an older tag's own `deploy.sh`).
+
 ## [1.4.2] — 2026-12-03
 
 Library update to `sespy` 1.23.1.

@@ -7,6 +7,21 @@ The design is in spec section 9 ("Deploy and cutover", Rollback) of
 All commands are single lines. Run them from the sespy-app checkout unless
 the step says otherwise.
 
+## Where the feedback store lives
+
+The feedback store is a `logs/` directory (`feedback.db` plus its
+`feedback.db-wal` / `feedback.db-shm` sidecars). Since razinkele/SESPy#36 its
+home is `<app dir>/logs`, outside the `sespy_app/` package that a deploy
+swaps. Older releases keep it in `<app dir>/sespy_app/logs`, and the
+pre-split monolith in `<app dir>/sespy/logs`.
+
+`deploy/deploy.sh` moves the store to `<app dir>/logs` one deploy late: only
+when the code already running on the server knows that path (its
+`sespy_app/feedback_store.py` has the line `# feedback-store-home: app-dir`).
+So the first deploy of a release with that line keeps the store in
+`sespy_app/logs`; the next deploy (or a redeploy of the same release) moves
+it. To see where it is now: `ssh <server> ls -d <app dir>/logs/feedback.db <app dir>/sespy_app/logs/feedback.db`
+
 ## A. Back to an earlier sespy-app release (app to app)
 
 Use this when production runs sespy-app and you want an older sespy-app tag.
@@ -23,6 +38,22 @@ Never run an older tree's own `deploy.sh` (for example
 script with `DEPLOY_REPO_ROOT`: an older script lacks the current safety
 checks, and over an interrupted monolith rollback it can create the "exit 4"
 state below.
+
+The store and the rollback: when the older tag's
+`sespy_app/feedback_store.py` lacks the `# feedback-store-home: app-dir`
+line, it only knows `sespy_app/logs`. The current script then moves
+`<app dir>/logs` into the new `sespy_app/logs` during the swap (and back to
+`<app dir>/logs` if the swap fails and is undone). Nothing to do by hand.
+
+If you must run an OLD tag's own `deploy.sh` anyway, it does not know
+`<app dir>/logs` and would leave the store there, unread, while the old code
+starts an empty one. First move the store back into the package by hand, on
+the server in the app directory (`ssh <server>`, then `cd <app dir>`):
+`[ -f logs/feedback.db ] && [ ! -e sespy_app/logs ] && mv -T logs sespy_app/logs`
+It does nothing if there is no store at `logs/` or if `sespy_app/logs`
+already exists (then compare the two as in "Exit 4" below before merging by
+hand). The running code follows the move on its next request, so no
+feedback is lost.
 
 ## B. Back to the pre-split monolith (SESPy v1.17.1)
 
@@ -41,6 +72,8 @@ below.
    settings, and it re-sets `DEPLOY_MOSAIC_DIR`, so the v1.17.1 deploy would
    restart MosaicSES too early (see below). The script prints a WARNING if the
    tree you give it has a `deploy/config.env`.
+   The rollback also finds a store at `<app dir>/logs` (see "Where the
+   feedback store lives" above) and moves it to `sespy/logs`.
 2. Check what will run (prints both steps; changes nothing):
    `MONOLITH_ROOT=<path-to>/sespy-v1171-rb bash deploy/rollback_to_monolith.sh`
 3. Run it:
@@ -55,6 +88,9 @@ below.
    `sespy_app/logs`). Rerun step 3: it sets that stray store aside as
    `logs.rescued-<timestamp>` and removes the empty directory, keeping the
    live `sespy/logs`.
+   Check `<app dir>/logs` the same way (`ssh <server> ls -d <app dir>/logs`):
+   a split-layout worker can recreate `logs/feedback.db` there too, and the
+   rerun sets it aside the same way.
 
 What step 3 does:
 
@@ -70,7 +106,11 @@ What step 3 does:
      or `sespy_app.incoming/logs` exists: see "Exit 7" below;
   2. rename `sespy_app` to `sespy_app.retired` before anything reads the
      store. Workers find the store by its path, so nothing can write into
-     `.retired` after this, and the MosaicSES symlink dangles from here;
+     `.retired` after this, and the MosaicSES symlink dangles from here.
+     If the store lives in `<app dir>/logs` (razinkele/SESPy#36), it is then
+     moved into `sespy_app.retired/logs` (a `sespy_app.retired/logs` already
+     there is a stray and is set aside first), so the next step handles it
+     like a store from `sespy_app/logs`;
   3. if `sespy_app.retired/logs` exists (the live store): first set aside any
      `sespy/logs` the monolith already wrote, as `logs.rescued-<timestamp>`,
      then `mv -T sespy_app.retired/logs sespy/logs`. This set-aside happens
@@ -79,7 +119,9 @@ What step 3 does:
   4. if a worker recreated `sespy_app/`, set its `logs/` aside as
      `logs.rescued-<timestamp>` and remove the empty directory with `rmdir`.
      It is never `rm -rf`'d: if it holds anything else, the chain stops and
-     names it, for you to move by hand before rerunning;
+     names it, for you to move by hand before rerunning. A
+     `<app dir>/logs/feedback.db` that appears after the store moved is set
+     aside the same way;
   5. delete `sespy_app.retired`, only once its `logs/` has moved out;
   6. touch `restart.txt` for the app and for MosaicSES (`DEPLOY_MOSAIC_DIR`).
      If `DEPLOY_MOSAIC_DIR` is empty, the script warns that MosaicSES will
