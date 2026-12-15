@@ -15,12 +15,18 @@ home is `<app dir>/logs`, outside the `sespy_app/` package that a deploy
 swaps. Older releases keep it in `<app dir>/sespy_app/logs`, and the
 pre-split monolith in `<app dir>/sespy/logs`.
 
-`deploy/deploy.sh` moves the store to `<app dir>/logs` one deploy late: only
+`deploy/deploy.sh` moves the store to `<app dir>/logs` late on purpose: only
 when the code already running on the server knows that path (its
-`sespy_app/feedback_store.py` has the line `# feedback-store-home: app-dir`).
-So the first deploy of a release with that line keeps the store in
-`sespy_app/logs`; the next deploy (or a redeploy of the same release) moves
-it. To see where it is now: `ssh <server> ls -d <app dir>/logs/feedback.db <app dir>/sespy_app/logs/feedback.db`
+`sespy_app/feedback_store.py` has the line `# feedback-store-home: app-dir`)
+AND has been live for at least 24 hours (`DEPLOY_STORE_MIGRATE_MIN_AGE_MIN`,
+default 1440 minutes), so sessions still running older code, which only know
+`sespy_app/logs`, have ended. So the first deploy of a release with that line
+keeps the store in `sespy_app/logs`, and so does any deploy within 24 hours
+of it (the deploy prints a note); the first deploy after that moves it.
+A `logs/feedback.db` that turns up while older code (without the line) is
+installed beside `sespy_app/logs` is not the store; the deploy sets it aside
+as `logs.rescued-<timestamp>`. The app itself never creates
+`<app dir>/logs`. To see where it is now: `ssh <server> ls -d <app dir>/logs/feedback.db <app dir>/sespy_app/logs/feedback.db`
 
 ## A. Back to an earlier sespy-app release (app to app)
 

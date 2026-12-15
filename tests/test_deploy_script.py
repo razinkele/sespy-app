@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -2099,12 +2100,22 @@ def _stage_store(fake: Fake, marked: bool = True) -> None:
         _write_lf(dst, UNMARKED_STORE)
 
 
-def _install_store(fake: Fake, marked: bool = True) -> None:
+def _age(path: Path, minutes: int = 2 * 1440) -> None:
+    """Backdate PATH's mtime (scp stamps the deploy time on the server)."""
+    t = time.time() - minutes * 60
+    os.utime(path, (t, t))
+
+
+def _install_store(fake: Fake, marked: bool = True, aged: bool = True) -> None:
+    """Installed store module; by default live for two days, past the
+    24 h migration wait."""
     dst = fake.app / "sespy_app" / "feedback_store.py"
     if marked:
         _copy_lf(STORE_SRC, dst)
     else:
         _write_lf(dst, UNMARKED_STORE)
+    if aged:
+        _age(dst)
 
 
 def _migrated(fake: Fake) -> None:
@@ -2156,13 +2167,14 @@ def test_store_move_deferred_until_marker_installed(fake, monkeypatch):
     before = {p.name: p.read_bytes() for p in db.parent.iterdir()}
 
     _ok(fake.run(STUB_SSH_PRELUDE=MV_TRACED), fake)
-    assert "NEXT deploy moves it there" in fake.out, fake.out
+    assert "stays in the package" in fake.out, fake.out
     assert not (fake.app / "logs").exists(), "moved while pre-marker code was live"
     assert {p.name: p.read_bytes() for p in db.parent.iterdir()} == before
     assert _store_mvs(fake) == ["-T sespy_app/logs sespy_app.incoming/logs"]
     assert STORE_MARKER in (fake.app / "sespy_app" / "feedback_store.py").read_text(encoding="utf-8")
 
     (fake.stubs / "mv.log").unlink()
+    _age(fake.app / "sespy_app" / "feedback_store.py")   # the marker release has been live for a while
     _ok(fake.run(STUB_SSH_PRELUDE=MV_TRACED), fake)
     assert "moved from sespy_app/logs to" in fake.out, fake.out
     home = fake.app / "logs"
@@ -2422,3 +2434,86 @@ def test_rollback_md_old_tag_manual_step_works(fake):
     before = _server_snapshot(fake)
     assert _remote(fake, OLD_TAG_MANUAL).returncode != 0   # nothing to move
     assert _server_snapshot(fake) == before
+
+
+@pytest.mark.parametrize("age, env, moves", [
+    (60, {}, False),                                          # 1 h: pre-marker sessions may live
+    (1500, {}, True),                                         # past the 24 h default
+    (60, {"DEPLOY_STORE_MIGRATE_MIN_AGE_MIN": "30"}, True),   # override
+], ids=["too_young", "old_enough", "override"])
+def test_store_move_waits_for_marker_code_age(fake, age, env, moves):
+    """The store moves only once the installed marker code has been live long
+    enough (DEPLOY_STORE_MIGRATE_MIN_AGE_MIN, default 1440 min) for the
+    sessions still on pre-marker code, whose path is fixed, to drain."""
+    _old_release(fake)
+    _install_store(fake, aged=False)
+    _age(fake.app / "sespy_app" / "feedback_store.py", age)
+    _stage_store(fake)
+    _ok(fake.run(STUB_SSH_PRELUDE=MV_TRACED, **env), fake)
+    if moves:
+        assert (fake.app / "logs" / "feedback.db").read_bytes() == b"DB"
+        assert _store_mvs(fake) == ["-T sespy_app/logs logs"], _mvs(fake)
+    else:
+        assert "stays in the package" in fake.out and "1440 min" in fake.out, fake.out
+        assert not (fake.app / "logs").exists()
+        assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+        assert _store_mvs(fake) == ["-T sespy_app/logs sespy_app.incoming/logs"], _mvs(fake)
+
+
+def test_bad_migrate_min_age_aborts_before_any_remote_call(fake):
+    cp = fake.run(DEPLOY_STORE_MIGRATE_MIN_AGE_MIN="1d")
+    assert cp.returncode == 2, fake.out
+    assert "whole number of minutes" in fake.out
+    assert fake.calls("ssh") == [] and fake.calls("scp") == []
+
+
+def test_app_logs_store_beside_pre_marker_code_is_set_aside(fake):
+    """Pre-marker code is installed and reads only sespy_app/logs: a
+    logs/feedback.db beside it is not the store, even with marker code
+    staged. It is set aside; the package store stays live."""
+    _old_release(fake)
+    _install_store(fake, marked=False)
+    fake.put("logs/feedback.db", STRAY_DB)
+    _stage_store(fake)
+    _ok(fake.run(), fake)
+    assert (fake.app / "sespy_app" / "logs" / "feedback.db").read_bytes() == b"DB"
+    assert not (fake.app / "logs").exists()
+    rescued = _rescued(fake)
+    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == STRAY_DB
+    assert "is not the store" in fake.out, fake.out
+
+
+def test_rollback_to_monolith_ignores_app_logs_beside_pre_marker_code(fake):
+    """The retired code has no marker, so it read sespy_app/logs: that is the
+    live store; a logs/feedback.db beside it is set aside."""
+    _with_rollback(fake)
+    mono = _build_mono(fake.base / "mono")
+    _split_with_live_store(fake)
+    _install_store(fake, marked=False)
+    fake.put("logs/feedback.db", STRAY_DB)
+    _ok(_rollback(fake, mono, "--run", STUB_MONO_FRESH="0"), fake)
+    assert (fake.app / "sespy" / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert (fake.app / "sespy" / "logs" / "feedback.db-wal").read_bytes() == LIVE_WAL
+    assert not (fake.app / "logs").exists()
+    rescued = _rescued(fake)
+    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == STRAY_DB
+
+
+def test_rollback_to_monolith_rerun_keeps_store_already_in_retired(fake):
+    """A rerun after b2 already moved the store into .retired/logs (marker
+    code): a logs/feedback.db that appeared since is the stray, not the
+    retired store."""
+    _with_rollback(fake)
+    mono = _build_mono(fake.base / "mono")
+    fake.put("sespy/__init__.py", '__version__ = "1.17.1"\n')
+    fake.put("sespy/modules/__init__.py", "")
+    fake.put("sespy_app.retired/__init__.py", '__version__ = "1.0.0"\n')
+    _copy_lf(STORE_SRC, fake.app / "sespy_app.retired" / "feedback_store.py")
+    fake.put("sespy_app.retired/logs/feedback.db", LIVE_DB)
+    fake.put("logs/feedback.db", STRAY_DB)
+    _ok(_rollback(fake, mono, "--run", STUB_MONO_APPLY="0"), fake)
+    assert (fake.app / "sespy" / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert not (fake.app / "logs").exists()
+    assert not (fake.app / "sespy_app.retired").exists()
+    rescued = _rescued(fake)
+    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == STRAY_DB

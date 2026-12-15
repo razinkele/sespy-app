@@ -24,10 +24,15 @@
 #         anything that appears at sespy_app/ is a stray. The MosaicSES
 #         symlink dangles from this instant;
 #      b2. while sespy_app.retired exists and $APP_DIR/logs/feedback.db is
-#         there (the migrated live store, #36; split workers may still write
-#         it until this move): a sespy_app.retired/logs is then a stray and is
-#         set aside, and mv -T logs sespy_app.retired/logs hands the store to
-#         c. With no .retired left, a logs/feedback.db is a stray (d2);
+#         there: it is the live store (#36; split workers may still write it
+#         until this move) only if the retired code carries the marker
+#         "# feedback-store-home: app-dir" AND either b retired sespy_app in
+#         this run or .retired/logs holds no feedback.db. Then a
+#         sespy_app.retired/logs is a stray (set aside) and mv -T logs
+#         sespy_app.retired/logs hands the store to c. Otherwise (pre-marker
+#         code, which reads only sespy_app/logs, or a rerun after the store
+#         already moved into .retired) logs/ is the stray and is set aside.
+#         With no .retired left, a logs/feedback.db is a stray (d2);
 #      c. when sespy_app.retired/logs exists (the live store): set aside a
 #         sespy/logs the redeployed monolith already wrote (logs.rescued-<ts>),
 #         then mv -T sespy_app.retired/logs sespy/logs;
@@ -152,6 +157,7 @@ CHAIN='aside_logs() {
   mv -T "$1/logs" "$r" &&
     echo "!! NOTE: $1/logs $2; kept it as $PWD/$r - merge it by hand if it holds rows" >&2
 }'"
+retired_now=0
 cd '$DEPLOY_DIR' &&
   { [ -d sespy/modules ] || { echo '!! $DEPLOY_DIR/sespy/modules is absent: the monolith redeploy did not happen; the layout chain changed nothing' >&2; exit 3; }; } &&
   for d in sespy_app.old sespy_app.incoming; do
@@ -163,11 +169,16 @@ cd '$DEPLOY_DIR' &&
     if [ -e sespy_app.retired ]; then
       echo '!! $DEPLOY_DIR has both an installed sespy_app/ and sespy_app.retired/; which holds the live feedback store needs a human (deploy/ROLLBACK.md, exit 4); the layout chain changed nothing' >&2; exit 4;
     fi;
-    mv -T sespy_app sespy_app.retired;
+    mv -T sespy_app sespy_app.retired && retired_now=1;
   fi &&
   if [ -d sespy_app.retired ] && [ -e logs/feedback.db ]; then
-    if [ -e sespy_app.retired/logs ]; then aside_logs sespy_app.retired 'is a stray beside the live store in $DEPLOY_DIR/logs'; fi &&
-    mv -T logs sespy_app.retired/logs;
+    if grep -qsF '# feedback-store-home: app-dir' sespy_app.retired/feedback_store.py &&
+      { [ \"\$retired_now\" = 1 ] || [ ! -e sespy_app.retired/logs/feedback.db ]; }; then
+      if [ -e sespy_app.retired/logs ]; then aside_logs sespy_app.retired 'is a stray beside the live store in $DEPLOY_DIR/logs'; fi &&
+      mv -T logs sespy_app.retired/logs;
+    else
+      aside_logs . 'is not the live store (the retired code reads sespy_app/logs, or the store already moved)';
+    fi;
   fi &&
   if [ -d sespy_app.retired/logs ]; then
     if [ -e sespy/logs ]; then aside_logs sespy 'was written by the redeployed monolith before the live store moved back'; fi &&
