@@ -38,9 +38,13 @@
 # (that code resolves the store per call, so its workers follow the move),
 # the staged one does too, AND the installed copy is at least
 # DEPLOY_STORE_MIGRATE_MIN_AGE_MIN minutes old on the server (default 1440 =
-# 24 h; scp stamps the deploy time), so the sessions still running pre-marker
-# code, whose path is fixed at import, have drained. Until then the deploy
-# keeps the old behaviour and says when the store will move. Once
+# 24 h). Every deploy re-uploads that file and scp stamps the deploy time, so
+# this measures the time since the LAST deploy (with no deploy in between),
+# which is at least as long as the marker code has been live: conservative,
+# and enough for sessions still on pre-marker code, whose path is fixed at
+# import, to drain. Until then the deploy keeps the old behaviour and says
+# so; set the variable lower to force the move once old sessions have
+# ended. Once
 # $APP_DIR/logs/feedback.db is the store the swap never moves it, and a
 # sespy_app/logs that appears is a stray, set aside. A logs/feedback.db is
 # only taken as the store when the installed code has the marker or there is
@@ -91,7 +95,8 @@
 #                      set in config.env, or every normal deploy ships that tree.
 #   DEPLOY_STORE_MIGRATE_MIN_AGE_MIN  minutes the installed marker code must
 #                      have been live before the feedback store moves to
-#                      $APP_DIR/logs (default 1440; whole minutes, 0 = no wait).
+#                      $APP_DIR/logs, measured from the last deploy (default
+#                      1440; whole minutes, 0 = no wait).
 #   DEPLOY_SUDO_TEST   1 = check live-file readability with `sudo -n -u shiny`
 #                      (a denied sudo can raise auth alerts; default is stat).
 #   SESPY_PY           python command for check_live.py
@@ -576,7 +581,7 @@ INSTALLED_AGED='[ -n "$(find sespy_app/feedback_store.py -mmin +'"$MIGRATE_MIN_A
 WOULD_MIGRATE="[ ! -e logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -f sespy_app/logs/feedback.db ] && $INSTALLED_MARKED && $INSTALLED_AGED"
 STORE_HERE="{ [ -e logs/feedback.db ] && { $INSTALLED_MARKED || [ ! -e sespy_app/logs ]; }; }"
 LOGS_STRAY="if [ -e logs/feedback.db ] && [ -e sespy_app/logs ] && ! $INSTALLED_MARKED; then aside_logs . 'is not the store: the installed code reads only sespy_app/logs'; fi"
-DEFER_NOTE="==> feedback store stays in the package (sespy_app/logs) this time; it moves to $APP_DIR/logs on a deploy at least $MIGRATE_MIN_AGE min after the marker release went live (razinkele/SESPy#36)"
+DEFER_NOTE="==> feedback store stays in the package this time; it moves to $APP_DIR/logs on a deploy at least $MIGRATE_MIN_AGE min after this one (with no deploy in between). Set DEPLOY_STORE_MIGRATE_MIN_AGE_MIN lower to force it once old sessions have ended (razinkele/SESPy#36)"
 APP_LOGS_UNKNOWN="$APP_DIR/logs exists but holds no feedback.db, so the feedback store cannot move there from sespy_app/logs (razinkele/SESPy#36); it is not the store: move it away by hand, then rerun"
 APP_LOGS_MONOLITH="$APP_DIR/logs/feedback.db exists beside the monolith sespy/ (sespy/modules, no sespy_app/ installed), whose store is sespy/logs, so it is a stray from a split-layout worker that outlived a monolith rollback: rerun deploy/rollback_to_monolith.sh --run to set it aside (see deploy/ROLLBACK.md section B step 5), then rerun"
 STORE_CHECK="if [ -e logs/feedback.db ] && [ -e sespy/modules ] && [ ! -e sespy_app/__init__.py ]; then echo '!! $APP_LOGS_MONOLITH' >&2; exit 5; fi &&

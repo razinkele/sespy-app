@@ -18,11 +18,22 @@ pre-split monolith in `<app dir>/sespy/logs`.
 `deploy/deploy.sh` moves the store to `<app dir>/logs` late on purpose: only
 when the code already running on the server knows that path (its
 `sespy_app/feedback_store.py` has the line `# feedback-store-home: app-dir`)
-AND has been live for at least 24 hours (`DEPLOY_STORE_MIGRATE_MIN_AGE_MIN`,
-default 1440 minutes), so sessions still running older code, which only know
-`sespy_app/logs`, have ended. So the first deploy of a release with that line
-keeps the store in `sespy_app/logs`, and so does any deploy within 24 hours
-of it (the deploy prints a note); the first deploy after that moves it.
+AND the previous deploy was at least 24 hours ago
+(`DEPLOY_STORE_MIGRATE_MIN_AGE_MIN`, default 1440 minutes). Every deploy
+re-uploads that file, so the wait counts from the LAST deploy, with no deploy
+in between; that is at least as long as the line has been live, so sessions
+still running older code, which only know `sespy_app/logs`, have ended. So
+the first deploy of a release with that line keeps the store in
+`sespy_app/logs`, and so does any deploy less than 24 hours after the
+previous one (the deploy prints a note); the first deploy at least 24 hours
+after the previous one moves it. To force the move sooner, once sessions
+started before the marker release have ended, run the deploy with
+`DEPLOY_STORE_MIGRATE_MIN_AGE_MIN` set lower (for example `0`).
+
+Known residual: a worker that picked the package path just before the deploy
+moves `sespy_app/logs` to `<app dir>/logs` can still write one row into a
+recreated `sespy_app/logs`. That row is not lost: the next deploy sets that
+directory aside as `logs.rescued-<timestamp>` for a manual merge.
 A `logs/feedback.db` that turns up while older code (without the line) is
 installed beside `sespy_app/logs` is not the store; the deploy sets it aside
 as `logs.rescued-<timestamp>`. The app itself never creates

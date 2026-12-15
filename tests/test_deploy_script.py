@@ -2499,21 +2499,39 @@ def test_rollback_to_monolith_ignores_app_logs_beside_pre_marker_code(fake):
     assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == STRAY_DB
 
 
-def test_rollback_to_monolith_rerun_keeps_store_already_in_retired(fake):
-    """A rerun after b2 already moved the store into .retired/logs (marker
-    code): a logs/feedback.db that appeared since is the stray, not the
-    retired store."""
+def test_rollback_to_monolith_interrupted_rerun_hands_over_app_logs(fake):
+    """The chain died between the retire rename and b2, and a pre-marker
+    worker's stray sespy_app/logs went into .retired with the package. Only a
+    deploy creates logs/feedback.db, so the rerun treats logs/ as the store:
+    it reaches sespy/logs and the retired stray is set aside."""
     _with_rollback(fake)
     mono = _build_mono(fake.base / "mono")
     fake.put("sespy/__init__.py", '__version__ = "1.17.1"\n')
     fake.put("sespy/modules/__init__.py", "")
     fake.put("sespy_app.retired/__init__.py", '__version__ = "1.0.0"\n')
     _copy_lf(STORE_SRC, fake.app / "sespy_app.retired" / "feedback_store.py")
-    fake.put("sespy_app.retired/logs/feedback.db", LIVE_DB)
-    fake.put("logs/feedback.db", STRAY_DB)
+    fake.put("sespy_app.retired/logs/feedback.db", STRAY_DB)
+    fake.put("logs/feedback.db", LIVE_DB)
+    fake.put("logs/feedback.db-wal", LIVE_WAL)
     _ok(_rollback(fake, mono, "--run", STUB_MONO_APPLY="0"), fake)
     assert (fake.app / "sespy" / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert (fake.app / "sespy" / "logs" / "feedback.db-wal").read_bytes() == LIVE_WAL
     assert not (fake.app / "logs").exists()
     assert not (fake.app / "sespy_app.retired").exists()
     rescued = _rescued(fake)
     assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == STRAY_DB
+
+
+def test_rollback_to_monolith_hands_over_app_logs_beside_markerless_code(fake):
+    """Marker-less code installed, no sespy_app/logs, the store at logs/ (an
+    older tag's own deploy.sh left it there): it is the store and is handed
+    to sespy/logs, not set aside."""
+    _with_rollback(fake)
+    mono = _build_mono(fake.base / "mono")
+    fake.new_layout()
+    _install_store(fake, marked=False)
+    fake.put("logs/feedback.db", LIVE_DB)
+    _ok(_rollback(fake, mono, "--run", STUB_MONO_FRESH="0"), fake)
+    assert (fake.app / "sespy" / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert not (fake.app / "logs").exists()
+    assert _rescued(fake) == []
