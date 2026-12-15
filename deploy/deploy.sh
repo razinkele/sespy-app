@@ -283,10 +283,11 @@ cp -R docs/screenshots "$STAGE/docs/"
 git -C "$LIB" archive "v$PIN" sespy | tar -x -C "$STAGE"
 find "$STAGE" -name __pycache__ -type d -prune -exec rm -rf {} +
 find "$STAGE" -name '*.pyc' -delete
-# Never ship a runtime feedback DB / logs. The server OWNS its own
-# sespy_app/logs/ (feedback.db, surfaced in the Feedback modal); shipping a
-# local copy would clobber production feedback with dev/test entries. The
-# server's copy is moved into the incoming package in the swap (step 4).
+# Never ship a runtime feedback DB / logs. The server OWNS its feedback
+# store (feedback.db, surfaced in the Feedback modal), in $APP_DIR/logs once
+# migrated (#36), else in sespy_app/logs; shipping a local copy would clobber
+# production feedback with dev/test entries. Where the swap (step 4) puts the
+# server's store is described in the header and in step 4.
 rm -rf "$STAGE/sespy/logs" "$STAGE/sespy_app/logs"
 # Does the code being deployed know the store home $APP_DIR/logs (#36)? The
 # same fixed line is grepped in the installed copy on the server.
@@ -482,8 +483,12 @@ rm -rf "$STAGE/.live"
 #    - a half-uploaded app.py.incoming is removed.
 #    - the store would migrate to $APP_DIR/logs (see the header) but an
 #      $APP_DIR/logs without feedback.db is in the way, or a store sits at
-#      $APP_DIR/logs beside a monolith sespy/: abort (exit 5) before any
-#      upload, naming it; never overwrite or merge.
+#      $APP_DIR/logs in the genuine old layout (monolith sespy/, no
+#      sespy_app/__init__.py: a stray after a monolith rollback): abort
+#      (exit 5) before any upload, naming it; never overwrite or merge. In a
+#      half-done cutover (sespy_app/__init__.py installed) $APP_DIR/logs is
+#      the live store and the deploy proceeds; the monolith's sespy/logs goes
+#      aside after the swap.
 #    - $APP_DIR/sespy_app.retired exists: a monolith rollback
 #      (deploy/rollback_to_monolith.sh) was interrupted after retiring
 #      sespy_app/, so the live feedback store may sit in .retired/logs. This
@@ -548,8 +553,8 @@ RETIRED="a monolith rollback was interrupted ($APP_DIR/sespy_app.retired exists 
 INSTALLED_MARKED="grep -qsF '$STORE_MARKER' sespy_app/feedback_store.py"
 WOULD_MIGRATE="[ ! -e logs/feedback.db ] && [ $STAGED_MARKER = 1 ] && [ -f sespy_app/logs/feedback.db ] && $INSTALLED_MARKED"
 APP_LOGS_UNKNOWN="$APP_DIR/logs exists but holds no feedback.db, so the feedback store cannot move there from sespy_app/logs (razinkele/SESPy#36); it is not the store: move it away by hand, then rerun"
-APP_LOGS_MONOLITH="$APP_DIR/logs/feedback.db exists beside the monolith sespy/ (sespy/modules), whose store is sespy/logs; set it aside by hand (mv -T logs logs.rescued-<timestamp>) and merge its rows, then rerun"
-STORE_CHECK="if [ -e logs/feedback.db ] && [ -e sespy/modules ]; then echo '!! $APP_LOGS_MONOLITH' >&2; exit 5; fi &&
+APP_LOGS_MONOLITH="$APP_DIR/logs/feedback.db exists beside the monolith sespy/ (sespy/modules, no sespy_app/ installed), whose store is sespy/logs, so it is a stray from a split-layout worker that outlived a monolith rollback: rerun deploy/rollback_to_monolith.sh --run to set it aside (see deploy/ROLLBACK.md section B step 5), then rerun"
+STORE_CHECK="if [ -e logs/feedback.db ] && [ -e sespy/modules ] && [ ! -e sespy_app/__init__.py ]; then echo '!! $APP_LOGS_MONOLITH' >&2; exit 5; fi &&
   if [ -e logs ] && $WOULD_MIGRATE; then echo '!! $APP_LOGS_UNKNOWN' >&2; exit 5; fi"
 prologue_rc=0
 ssh "$SERVER" "$REMOTE_RESCUE

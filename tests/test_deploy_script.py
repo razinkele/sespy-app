@@ -2230,14 +2230,38 @@ def test_app_logs_without_store_aborts_before_any_change(fake):
 
 
 def test_store_at_app_logs_beside_monolith_aborts(fake):
+    """The genuine old layout (no sespy_app/ installed): a store at
+    $APP_DIR/logs is a stray after a monolith rollback; abort, change nothing,
+    point at the rollback rerun that sets it aside."""
     fake.old_layout(db=b"MONOLITH-DB")
     fake.put("logs/feedback.db", b"STRAY-APP-LOGS")
     _stage_store(fake)
     before = _server_snapshot(fake)
     cp = fake.run()
     assert cp.returncode == 2, fake.out
-    assert "beside the monolith" in fake.out, fake.out
+    assert "beside the monolith" in fake.out and "rollback_to_monolith.sh --run" in fake.out, fake.out
     assert _server_snapshot(fake) == before
+
+
+def test_half_cutover_with_migrated_store_completes(fake):
+    """A monolith rollback stopped after its v1.17.x deploy, with the store
+    already migrated: sespy_app/ (marker code) is installed, $APP_DIR/logs is
+    the live store, the monolith wrote a fresh sespy/logs. A deploy finishes
+    the cutover, keeps $APP_DIR/logs and sets the monolith's store aside."""
+    _split_with_app_dir_store(fake)
+    fake.put("sespy/__init__.py", '__version__ = "1.17.1"\n')
+    fake.put("sespy/modules/__init__.py", "")
+    fake.put("sespy/logs/feedback.db", b"FRESH-MONOLITH-DB")
+    _stage_store(fake)
+    _ok(fake.run(), fake)
+    assert (fake.app / "logs" / "feedback.db").read_bytes() == LIVE_DB
+    assert (fake.app / "logs" / "feedback.db-wal").read_bytes() == LIVE_WAL
+    assert not (fake.app / "sespy" / "modules").exists()
+    assert not (fake.app / "sespy" / "logs").exists()
+    assert not (fake.app / "sespy_app" / "logs").exists()
+    rescued = _rescued(fake)
+    assert len(rescued) == 1 and (rescued[0] / "feedback.db").read_bytes() == b"FRESH-MONOLITH-DB"
+    assert (fake.app / "restart.txt").is_file()
 
 
 @pytest.mark.parametrize("late_worker", [False, True], ids=["plain", "worker_recreates_app_logs"])

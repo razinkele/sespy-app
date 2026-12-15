@@ -138,10 +138,12 @@ What step 3 does:
 - **Stopped after the v1.17.1 deploy but before the chain:** the remote looks
   like a half-cutover, with the monolith `sespy/` beside the leftover
   `sespy_app/` that holds the live `sespy_app/logs`. Rerun step 3 to finish.
+  (If the store had migrated, the live store is `<app dir>/logs` instead.)
   If instead a later sespy-app cutover deploy runs over that state, it sets
   the monolith's newer `sespy/logs` aside as `logs.rescued-<timestamp>` and
-  keeps `sespy_app/logs`. Nothing is lost, but the rows in the rescued
-  directory need a manual merge into the live store.
+  keeps the live store (`sespy_app/logs`, or `<app dir>/logs` once
+  migrated). Nothing is lost, but the rows in the rescued directory need a
+  manual merge into the live store.
 - **Stopped inside the chain, with `sespy_app.retired` left on the server:**
   rerun step 3. Until you do, `deploy/deploy.sh` refuses to deploy: it aborts
   before any upload, because the live store may still be in
@@ -153,6 +155,12 @@ The rollback stops (exit 4) and `deploy.sh` refuses too (exit 6). One of the
 two directories holds the live feedback store and the other a stale one.
 Running an older tree's own `deploy.sh` over an interrupted rollback can
 create this state. Never `rm -rf` either directory.
+
+If `<app dir>/logs/feedback.db` exists, the store had migrated
+(razinkele/SESPy#36) and that is the live store: neither directory's
+`logs/` holds it, so either one may go. Use step 3 or step 4 below on one
+of them (it sets that directory's `logs/` aside, if any, and renames it),
+then rerun step 3 of section B; it moves `<app dir>/logs` to `sespy/logs`.
 
 Run these on the server, in the app directory (`ssh <server>`, then
 `cd <app dir>`). The first two only read.
