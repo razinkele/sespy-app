@@ -110,3 +110,51 @@ def test_dev_checkout_keeps_package_path(tmp_path, monkeypatch):
     assert fs.db_path() == want
     fs.add("dev", 5, "general")
     assert want.is_file() and not (repo / "logs" / "feedback.db").exists()
+
+
+def test_app_dir_store_moved_before_open_is_never_recreated(tmp_path, monkeypatch):
+    """A rollback moves <app>/logs into the package between is_file() and the
+    open: the app must not recreate <app>/logs (a stray every worker would
+    then prefer); the row lands in the moved store at the legacy path."""
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_race")
+    home = app / "logs" / "feedback.db"
+    fs.add("before", 3, "general", db_path=home)
+    real_connect = fs.sqlite3.connect
+    moved = []
+
+    def racing_connect(target, *a, **kw):
+        if not moved and kw.get("uri"):
+            (app / "logs").rename(app / "sespy_app" / "logs")   # the deploy's mv -T
+            moved.append(True)
+        return real_connect(target, *a, **kw)
+
+    monkeypatch.setattr(fs.sqlite3, "connect", racing_connect)
+    assert fs.db_path() == home        # resolved to the app dir ...
+    fs.add("during move", 4, "general")  # ... which vanishes before the open
+    assert moved
+    assert not (app / "logs").exists(), "the app recreated <app>/logs"
+    legacy = app / "sespy_app" / "logs" / "feedback.db"
+    assert [r["message"] for r in fs.list_entries()] == ["during move", "before"]
+    assert fs.db_path() == legacy
+
+
+def test_app_dir_default_is_never_created(tmp_path, monkeypatch):
+    """Even when resolution keeps pointing at the app dir (the file vanishes
+    on every open), the app falls back to the legacy store and never creates
+    <app>/logs. Explicit and env paths are still created when missing."""
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_nocreate")
+    monkeypatch.setattr(fs, "_db_path", lambda db_path=None: fs._APP_DB)
+    fs.add("x", 1, "bug")
+    assert not (app / "logs").exists()
+    assert (app / "sespy_app" / "logs" / "feedback.db").is_file()
+
+
+def test_env_path_still_created(tmp_path, monkeypatch):
+    env_db = tmp_path / "envdir" / "fb.db"
+    monkeypatch.setenv("SESPY_FEEDBACK_DB", str(env_db))
+    feedback_store.add("y", 1, "bug")
+    assert env_db.is_file()

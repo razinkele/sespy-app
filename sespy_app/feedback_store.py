@@ -59,12 +59,39 @@ def db_path(db=None) -> Path:
     return _db_path(db)
 
 
+def _open_app_db() -> sqlite3.Connection | None:
+    """Open <app>/logs/feedback.db read-write WITHOUT creating it (or its dir).
+    The app never creates the app-dir store: only the deploy puts it there.
+    If a deploy moved it between the is_file() check and this open (a
+    rollback hands it back to the package), creating it here would leave a
+    stray store that every worker then prefers. None if it cannot be opened."""
+    try:
+        return sqlite3.connect(f"{_APP_DB.as_uri()}?mode=rw", uri=True, timeout=5.0)
+    except sqlite3.OperationalError:
+        return None
+
+
 def _connect(db_path=None) -> sqlite3.Connection:
     """Short-lived connection; ensures the dir + schema (idempotent). WAL + 5s
-    timeout so concurrent Shiny sessions don't surface 'database is locked'."""
+    timeout so concurrent Shiny sessions don't surface 'database is locked'.
+    An explicit or SESPY_FEEDBACK_DB path is created if missing; the app-dir
+    default is only ever opened (re-resolved once, then the legacy path)."""
     path = _db_path(db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn = None
+    explicit = db_path is not None or bool(os.environ.get("SESPY_FEEDBACK_DB"))
+    if not explicit:
+        for _ in range(2):
+            if path != _APP_DB:
+                break
+            conn = _open_app_db()
+            if conn is not None:
+                break
+            path = _db_path()   # the store moved: re-resolve
+        if conn is None and path == _APP_DB:
+            path = _DEFAULT_DB
+    if conn is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path), timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute(_SCHEMA)
