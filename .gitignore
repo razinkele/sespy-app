@@ -35,7 +35,9 @@ tests/screenshots/
 .remember/
 .playwright-mcp/
 
-# Feedback SQLite store (runtime state)
+# Feedback SQLite store (runtime state). /logs/ is its home in the app dir
+# on the server (razinkele/SESPy#36); the package paths are the legacy ones.
+/logs/
 sespy/logs/
 sespy_app/logs/
 

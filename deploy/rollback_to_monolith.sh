@@ -7,8 +7,10 @@
 #   1. the monolith's own deploy script, from a clean v1.17.x worktree:
 #        DEPLOY_MOSAIC_DIR= DEPLOY_REPO_ROOT=$MONOLITH_ROOT bash $MONOLITH_ROOT/deploy/deploy.sh --rollback
 #      It replaces sespy/ with the monolith and app.py with the old one, but
-#      copies with scp and never deletes, so sespy_app/ (holding the live
-#      feedback store in sespy_app/logs) survives it. DEPLOY_MOSAIC_DIR is
+#      copies with scp and never deletes, so sespy_app/ survives it, and so
+#      does the live feedback store: sespy_app/logs, or, once deploy.sh has
+#      migrated it (razinkele/SESPy#36), $DEPLOY_DIR/logs, which the v1.17.x
+#      script does not know at all. DEPLOY_MOSAIC_DIR is
 #      emptied for this step so MosaicSES is NOT restarted while sespy_app/
 #      still exists; the chain restarts it once sespy_app/ is gone.
 #   2. ONE remote && chain in $DEPLOY_DIR, rename first:
@@ -17,15 +19,24 @@
 #         holds a store an interrupted sespy-app deploy left (see ROLLBACK.md);
 #      b. mv -T sespy_app sespy_app.retired (only while sespy_app/ is the
 #         installed package, i.e. holds __init__.py). Workers find the store
-#         by the path string $APP_DIR/sespy_app/logs, so from here on nothing
-#         can write into .retired, and anything that appears at sespy_app/ is
-#         a stray. The MosaicSES symlink dangles from this instant;
+#         by a path string ($APP_DIR/sespy_app/logs, or $APP_DIR/logs once
+#         migrated), so from here on nothing can write into .retired, and
+#         anything that appears at sespy_app/ is a stray. The MosaicSES
+#         symlink dangles from this instant;
+#      b2. while sespy_app.retired exists and $APP_DIR/logs/feedback.db is
+#         there (the migrated live store, #36; split workers may still write
+#         it until this move): a sespy_app.retired/logs is then a stray and is
+#         set aside, and mv -T logs sespy_app.retired/logs hands the store to
+#         c. With no .retired left, a logs/feedback.db is a stray (d2);
 #      c. when sespy_app.retired/logs exists (the live store): set aside a
 #         sespy/logs the redeployed monolith already wrote (logs.rescued-<ts>),
 #         then mv -T sespy_app.retired/logs sespy/logs;
 #      d. a sespy_app/ a stray worker recreated: its logs/ set aside to
 #         logs.rescued-<ts>, then the empty dirs removed with rmdir (never
 #         rm -rf: anything else in it stops the chain, naming it);
+#      d2. a $APP_DIR/logs/feedback.db a split worker recreated after b2 (or
+#         after the rollback): set aside to logs.rescued-<ts>. A logs/
+#         without feedback.db is not a store and is left alone;
 #      e. rm -rf sespy_app.retired, only once it holds no logs/;
 #      f. touch restart.txt for the app and for DEPLOY_MOSAIC_DIR.
 #      No feedback store is ever deleted, and the live sespy/logs is never
@@ -154,11 +165,16 @@ cd '$DEPLOY_DIR' &&
     fi;
     mv -T sespy_app sespy_app.retired;
   fi &&
+  if [ -d sespy_app.retired ] && [ -e logs/feedback.db ]; then
+    if [ -e sespy_app.retired/logs ]; then aside_logs sespy_app.retired 'is a stray beside the live store in $DEPLOY_DIR/logs'; fi &&
+    mv -T logs sespy_app.retired/logs;
+  fi &&
   if [ -d sespy_app.retired/logs ]; then
     if [ -e sespy/logs ]; then aside_logs sespy 'was written by the redeployed monolith before the live store moved back'; fi &&
     mv -T sespy_app.retired/logs sespy/logs;
   fi &&
   if [ -e sespy_app/logs ]; then aside_logs sespy_app 'was recreated by a split-layout worker that outlived the rollback'; fi &&
+  if [ -e logs/feedback.db ]; then aside_logs . 'was recreated by a split-layout worker that outlived the rollback'; fi &&
   if [ -e sespy_app ]; then
     rmdir sespy_app || { echo '!! $DEPLOY_DIR/sespy_app was recreated and holds more than logs/; move it away by hand, then rerun' >&2; exit 5; };
   fi &&
