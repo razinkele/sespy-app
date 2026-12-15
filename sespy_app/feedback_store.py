@@ -67,13 +67,28 @@ def _open_app_db() -> sqlite3.Connection | None:
     stray store that every worker then prefers. None only if the store is
     gone; if it is still there but cannot be opened (permissions, I/O), the
     error propagates, so feedback is never diverted into the legacy path
-    while the live store exists."""
+    while the live store exists. The connection setup (WAL, schema) counts as
+    part of the open: a move right after connect() can fail it too."""
     try:
-        return sqlite3.connect(f"{_APP_DB.as_uri()}?mode=rw", uri=True, timeout=5.0)
+        conn = sqlite3.connect(f"{_APP_DB.as_uri()}?mode=rw", uri=True, timeout=5.0)
     except sqlite3.OperationalError:
         if _APP_DB.exists():
             raise
         return None
+    try:
+        _setup(conn)
+    except sqlite3.OperationalError:
+        conn.close()
+        if _APP_DB.exists():
+            raise
+        return None
+    return conn
+
+
+def _setup(conn: sqlite3.Connection) -> None:
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute(_SCHEMA)
 
 
 def _connect(db_path=None) -> sqlite3.Connection:
@@ -97,9 +112,7 @@ def _connect(db_path=None) -> sqlite3.Connection:
     if conn is None:
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(path), timeout=5.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(_SCHEMA)
+        _setup(conn)
     return conn
 
 

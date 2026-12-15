@@ -1,6 +1,9 @@
 import importlib.util
 import shutil
+import sqlite3
 from pathlib import Path
+
+import pytest
 
 from sespy_app import feedback_store
 
@@ -183,3 +186,61 @@ def test_unopenable_app_store_raises_instead_of_diverting(tmp_path, monkeypatch)
     with pytest.raises(sqlite3.OperationalError):
         fs.add("lost?", 2, "general")
     assert not (app / "sespy_app" / "logs").exists()
+
+
+class _SetupFailsConn:
+    """Stands in for a connection to <app>/logs/feedback.db whose setup hits
+    a disk I/O error; `then` runs first (e.g. the deploy moving logs/)."""
+
+    def __init__(self, then=None):
+        self.then = then
+        self.closed = False
+        self.row_factory = None
+
+    def execute(self, *_a, **_kw):
+        if self.then:
+            self.then()
+        raise sqlite3.OperationalError("disk I/O error")
+
+    def close(self):
+        self.closed = True
+
+
+def _patch_app_open(fs, monkeypatch, fake):
+    real_connect = fs.sqlite3.connect
+
+    def connect(target, *a, **kw):
+        if kw.get("uri"):
+            return fake
+        return real_connect(target, *a, **kw)
+    monkeypatch.setattr(fs.sqlite3, "connect", connect)
+
+
+def test_store_moved_during_setup_is_retried(tmp_path, monkeypatch):
+    """connect() succeeded but the store moved before PRAGMA/schema: the
+    failed connection is closed and the call follows the moved store."""
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_setup_race")
+    fs.add("before", 3, "general", db_path=app / "logs" / "feedback.db")
+    fake = _SetupFailsConn(then=lambda: (app / "logs").rename(app / "sespy_app" / "logs"))
+    _patch_app_open(fs, monkeypatch, fake)
+    fs.add("during move", 4, "general")
+    assert fake.closed
+    assert not (app / "logs").exists()
+    monkeypatch.undo()
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    assert [r["message"] for r in fs.list_entries()] == ["during move", "before"]
+
+
+def test_setup_failure_with_store_present_raises(tmp_path, monkeypatch):
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_setup_fail")
+    fs.add("before", 3, "general", db_path=app / "logs" / "feedback.db")
+    fake = _SetupFailsConn()
+    _patch_app_open(fs, monkeypatch, fake)
+    with pytest.raises(sqlite3.OperationalError):
+        fs.add("x", 1, "bug")
+    assert fake.closed
+    assert not (app / "sespy_app" / "logs").exists(), "diverted into the legacy path"
