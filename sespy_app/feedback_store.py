@@ -8,7 +8,19 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# sespy_app/logs/feedback.db (package-internal; logs/ is gitignored).
+# Where the store lives (razinkele/SESPy#36). The home is the app directory,
+# one level above this package: <app>/logs/feedback.db, outside the sespy_app/
+# that a deploy swaps out. On the server the deploy copies sespy_app/ straight
+# into the app dir (MosaicSES symlinks it; resolve() follows the link), so
+# <app> is the Shiny Server app dir. The deploy moves the store there only once
+# the code running on the server carries the marker line below, so the default
+# is chosen on EVERY call: a process that imported this module before the move
+# follows the store on its next call. Until <app>/logs/feedback.db exists (and
+# always in a dev checkout, where <repo>/logs/feedback.db does not), the legacy
+# package path is used. deploy/deploy.sh greps for the marker; keep it exactly.
+# feedback-store-home: app-dir
+_APP_DB = Path(__file__).resolve().parent.parent / "logs" / "feedback.db"
+# Legacy home: sespy_app/logs/feedback.db (package-internal; gitignored).
 _DEFAULT_DB = Path(__file__).resolve().parent / "logs" / "feedback.db"
 
 _SCHEMA = """
@@ -31,11 +43,15 @@ def _now_iso() -> str:
 
 
 def _db_path(db_path=None) -> Path:
-    """Resolution precedence: explicit arg > SESPY_FEEDBACK_DB env > default."""
+    """Resolution precedence: explicit arg > SESPY_FEEDBACK_DB env > default.
+    The default is re-chosen per call: <app>/logs/feedback.db if that file
+    exists, else the legacy sespy_app/logs/feedback.db."""
     if db_path is not None:
         return Path(db_path)
     env = os.environ.get("SESPY_FEEDBACK_DB")
-    return Path(env) if env else _DEFAULT_DB
+    if env:
+        return Path(env)
+    return _APP_DB if _APP_DB.is_file() else _DEFAULT_DB
 
 
 def db_path(db=None) -> Path:

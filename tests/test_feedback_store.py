@@ -1,3 +1,7 @@
+import importlib.util
+import shutil
+from pathlib import Path
+
 from sespy_app import feedback_store
 
 
@@ -30,3 +34,79 @@ def test_connect_creates_missing_dir(tmp_path):
     nested = tmp_path / "logs" / "feedback.db"   # parent does not exist yet
     fid = feedback_store.add("x", 1, "bug", db_path=nested)
     assert nested.exists() and fid >= 1
+
+
+# --- store home (razinkele/SESPy#36) -----------------------------------------
+# Each test loads a COPY of the module from <tmp>/<app>/sespy_app/, so the
+# home is derived from __file__ exactly as on the server, never from this repo.
+_SRC = Path(feedback_store.__file__)
+
+
+def _load_copy(app_dir: Path, name: str):
+    dst = app_dir / "sespy_app" / "feedback_store.py"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_SRC, dst)
+    spec = importlib.util.spec_from_file_location(name, dst)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_marker_line_present():
+    # deploy/deploy.sh greps for this exact line to tell whether the installed
+    # code follows a store at <app>/logs.
+    lines = _SRC.read_text(encoding="utf-8").splitlines()
+    assert "# feedback-store-home: app-dir" in lines
+
+
+def test_default_switches_to_app_dir_per_call(tmp_path, monkeypatch):
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_switch")
+    legacy = app / "sespy_app" / "logs" / "feedback.db"
+    home = app / "logs" / "feedback.db"
+    # before the move: the legacy package path, and it is not created at <app>
+    assert fs.db_path() == legacy
+    fs.add("before move", 3, "general")
+    assert legacy.is_file() and not home.exists()
+    # the deploy moves the whole logs/ dir; the SAME imported module follows it
+    home.parent.parent.mkdir(parents=True, exist_ok=True)
+    (app / "sespy_app" / "logs").rename(app / "logs")
+    assert fs.db_path() == home
+    fs.add("after move", 4, "general")
+    assert [r["message"] for r in fs.list_entries()] == ["after move", "before move"]
+    assert not legacy.exists(), "no store recreated at the old path"
+
+
+def test_fresh_app_store_wins_over_legacy(tmp_path, monkeypatch):
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_fresh")
+    fs.add("legacy row", 1, "bug")
+    home = app / "logs" / "feedback.db"
+    fs.add("app row", 2, "bug", db_path=home)   # <app>/logs/feedback.db appears
+    assert fs.db_path() == home
+    assert [r["message"] for r in fs.list_entries()] == ["app row"]
+
+
+def test_env_beats_app_dir_store(tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_env")
+    fs.add("x", 1, "bug", db_path=app / "logs" / "feedback.db")
+    monkeypatch.setenv("SESPY_FEEDBACK_DB", str(tmp_path / "env.db"))
+    assert fs.db_path() == tmp_path / "env.db"
+    assert fs.db_path(tmp_path / "arg.db") == tmp_path / "arg.db"
+
+
+def test_dev_checkout_keeps_package_path(tmp_path, monkeypatch):
+    """A dev checkout has no <repo>/logs/feedback.db: nothing changes, and an
+    empty <repo>/logs/ dir (no feedback.db) does not count as the store."""
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    repo = tmp_path / "repo"
+    fs = _load_copy(repo, "fs_dev")
+    want = repo / "sespy_app" / "logs" / "feedback.db"
+    assert fs.db_path() == want
+    (repo / "logs").mkdir()
+    assert fs.db_path() == want
+    fs.add("dev", 5, "general")
+    assert want.is_file() and not (repo / "logs" / "feedback.db").exists()
