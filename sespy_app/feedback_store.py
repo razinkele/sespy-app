@@ -64,10 +64,15 @@ def _open_app_db() -> sqlite3.Connection | None:
     The app never creates the app-dir store: only the deploy puts it there.
     If a deploy moved it between the is_file() check and this open (a
     rollback hands it back to the package), creating it here would leave a
-    stray store that every worker then prefers. None if it cannot be opened."""
+    stray store that every worker then prefers. None only if the store is
+    gone; if it is still there but cannot be opened (permissions, I/O), the
+    error propagates, so feedback is never diverted into the legacy path
+    while the live store exists."""
     try:
         return sqlite3.connect(f"{_APP_DB.as_uri()}?mode=rw", uri=True, timeout=5.0)
     except sqlite3.OperationalError:
+        if _APP_DB.exists():
+            raise
         return None
 
 

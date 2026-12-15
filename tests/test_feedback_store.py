@@ -158,3 +158,28 @@ def test_env_path_still_created(tmp_path, monkeypatch):
     monkeypatch.setenv("SESPY_FEEDBACK_DB", str(env_db))
     feedback_store.add("y", 1, "bug")
     assert env_db.is_file()
+
+
+def test_unopenable_app_store_raises_instead_of_diverting(tmp_path, monkeypatch):
+    """The app-dir store exists but cannot be opened (permissions, I/O):
+    the error surfaces; the row is never written to the legacy package path,
+    which a later deploy would set aside as a stray."""
+    import sqlite3
+
+    import pytest
+
+    monkeypatch.delenv("SESPY_FEEDBACK_DB", raising=False)
+    app = tmp_path / "app"
+    fs = _load_copy(app, "fs_unopenable")
+    fs.add("before", 3, "general", db_path=app / "logs" / "feedback.db")
+    real_connect = fs.sqlite3.connect
+
+    def failing_uri_connect(target, *a, **kw):
+        if kw.get("uri"):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_connect(target, *a, **kw)
+
+    monkeypatch.setattr(fs.sqlite3, "connect", failing_uri_connect)
+    with pytest.raises(sqlite3.OperationalError):
+        fs.add("lost?", 2, "general")
+    assert not (app / "sespy_app" / "logs").exists()
