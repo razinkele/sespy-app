@@ -76,6 +76,23 @@ def _code_label(code, group, known, translate):
     return code
 
 
+def _grid_position(power: str, interest: str, index: int) -> tuple[float, float]:
+    """(x, y) = (interest, power) of the `index`-th plotted point on the grid.
+
+    A fixed offset of up to 0.15 keeps equal points apart. MEDIUM lies on the
+    dividing line (2) and counts as high, so its points go to the high side only
+    and every point is drawn in its `classify_quadrant` quadrant. Same formula as
+    `sespy.stakeholders.grid_position` (razinkele/SESPy#57): use that one once
+    the pinned library has it.
+    """
+    off = ((index * 0.37) % 1 - 0.5) * 0.3
+
+    def place(level: int) -> float:
+        return level + off + (0.21 if level == 2 else 0.0)
+
+    return place(level_num(interest)), place(level_num(power))
+
+
 def _stamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S")
 
@@ -469,11 +486,8 @@ def pims_stakeholders_server(
         ax.text(1.25, 1.25, tr("stakeholders.grid.monitor"),
                 ha="center", color="gray")
 
-        # Deterministic jitter (stable across re-renders): +/- 0.15 from index.
         for idx, s in enumerate(items):
-            off = ((idx * 0.37) % 1 - 0.5) * 0.3
-            x = level_num(s.interest) + off
-            y = level_num(s.power) + off
+            x, y = _grid_position(s.power, s.interest, idx)
             ax.scatter([x], [y], s=120, color="#2E86AB", zorder=3)
             ax.annotate(s.name, (x, y), textcoords="offset points",
                         xytext=(0, 8), ha="center", fontsize=8)
