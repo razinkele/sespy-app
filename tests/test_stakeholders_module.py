@@ -12,6 +12,7 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
 import shiny
 from _paths import TRANSLATIONS
 from sespy import i18n
@@ -162,3 +163,47 @@ def test_edit_repopulates_roles_and_keeps_source_id(monkeypatch):
         assert (s.id, s.name, s.ne_roles, s.source_id) == (
             "SH001", "Port Authority", "Regulators;Influencers", "d54:x")
         assert ui.project().stakeholder_counter == 1        # the edit branch leaves it alone
+
+
+def _all_levels(repeat: int) -> list[Stakeholder]:
+    levels = [(p, i) for p in ("LOW", "MEDIUM", "HIGH") for i in ("LOW", "MEDIUM", "HIGH")]
+    return [Stakeholder(id=f"SH{n:03d}", name=f"S{n}", power=p, interest=i)
+            for n, (p, i) in enumerate(levels * repeat)]
+
+
+def test_grid_draws_every_point_in_its_quadrant(monkeypatch):
+    from matplotlib.axes import Axes
+    from sespy.stakeholders import classify_quadrant
+
+    drawn: list[tuple[float, float]] = []
+    scatter = Axes.scatter
+
+    def record(self, x, y, *a, **kw):
+        if kw.get("color") == "#2E86AB":             # the stakeholder points
+            drawn.append((x[0], y[0]))
+        return scatter(self, x, y, *a, **kw)
+
+    monkeypatch.setattr(Axes, "scatter", record)
+    people = _all_levels(6)
+    unrated = Stakeholder(id="SH900", name="Unrated")    # not plotted, takes no position
+    start = Project(ProjectMetadata(name="S"), IsaData(), stakeholders=[unrated, *people])
+    with _stakeholders(monkeypatch, start) as ui:
+        assert ui.scope.get_output("power_interest_grid").value["src"].startswith("data:image/png")
+
+    names = {(True, True): "key_players", (True, False): "keep_satisfied",
+             (False, True): "keep_informed", (False, False): "monitor"}
+    assert len(drawn) >= len(people)
+    for s, (x, y) in zip(people, drawn):
+        assert min(abs(x - 2), abs(y - 2)) > 0.05        # clear of the dividing lines
+        assert names[(y > 2, x > 2)] == classify_quadrant(s.power, s.interest)
+
+
+def test_grid_position_matches_the_library():
+    from sespy import stakeholders as lib
+
+    from sespy_app.modules.pims_stakeholders import _grid_position
+
+    if not hasattr(lib, "grid_position"):
+        pytest.skip("the pinned sespy has no grid_position yet")
+    for n, s in enumerate(_all_levels(6)):
+        assert _grid_position(s.power, s.interest, n) == lib.grid_position(s.power, s.interest, n)
