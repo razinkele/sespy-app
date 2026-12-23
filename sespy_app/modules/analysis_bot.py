@@ -52,6 +52,16 @@ def _moving_average(values: np.ndarray, window: int) -> np.ndarray | None:
     return pd.Series(values).rolling(window=window, center=True).mean().to_numpy()
 
 
+def _noise_scale(confidence) -> float:
+    """Confidence 5 → 0.15 ... 1 → 0.75. A stored confidence can be anything
+    (loading passes it through): 3 when int() cannot read it, else clamped."""
+    try:
+        c = int(confidence)
+    except (TypeError, ValueError, OverflowError):
+        c = 3
+    return (6 - max(1, min(5, c))) * 0.15
+
+
 @module.ui
 def analysis_bot_ui() -> ui.Tag:
     return ui.card(
@@ -210,10 +220,9 @@ def analysis_bot_server(
         confidence = 3
         for el in project_data.get().isa_data.elements:
             if el.id == eid:
-                confidence = el.confidence if el.confidence is not None else 3
+                confidence = el.confidence
                 break
-        # Map confidence (1-5) to noise scale: confidence 5 → 0.15, confidence 1 → 0.75.
-        noise_scale = (6 - int(confidence)) * 0.15
+        noise_scale = _noise_scale(confidence)
         lo, hi = input.year_range() or (1950, 2030)
         years = np.arange(int(lo), int(hi) + 1)
         seed = hash(eid) & 0xFFFFFFFF
