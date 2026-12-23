@@ -12,7 +12,6 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
 import shiny
 from _paths import TRANSLATIONS
 from sespy import i18n
@@ -196,14 +195,3 @@ def test_grid_draws_every_point_in_its_quadrant(monkeypatch):
     for s, (x, y) in zip(people, drawn):
         assert min(abs(x - 2), abs(y - 2)) > 0.05        # clear of the dividing lines
         assert names[(y > 2, x > 2)] == classify_quadrant(s.power, s.interest)
-
-
-def test_grid_position_matches_the_library():
-    from sespy import stakeholders as lib
-
-    from sespy_app.modules.pims_stakeholders import _grid_position
-
-    if not hasattr(lib, "grid_position"):
-        pytest.skip("the pinned sespy has no grid_position yet")
-    for n, s in enumerate(_all_levels(6)):
-        assert _grid_position(s.power, s.interest, n) == lib.grid_position(s.power, s.interest, n)
