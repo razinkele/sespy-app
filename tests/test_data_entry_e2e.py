@@ -132,12 +132,15 @@ async def main():
         await page.select_option(sign, "-")
         await page.click("#entry-add_connection")
         await page.wait_for_function(status, arg=21, timeout=30000)
-        # The new row is the last one; its polarity must be the sign picked.
+        # The new row is the last one and the grid draws only the rows in view,
+        # so scroll down on every poll. Its polarity must be the sign picked.
         await page.wait_for_function(
-            "() => Array.from(document.querySelectorAll('#entry-connections_table tbody tr'))"
+            "() => { document.querySelectorAll('#entry-connections_table *').forEach("
+            "e => { if (e.scrollHeight > e.clientHeight) e.scrollTop = e.scrollHeight; });"
+            " return Array.from(document.querySelectorAll('#entry-connections_table tbody tr'))"
             ".some(r => { const c = Array.from(r.cells).map(x => x.textContent.trim());"
             " return c.some(x => x.startsWith('D001')) && c.some(x => x.startsWith('GB01'))"
-            " && c.includes('-'); })", timeout=15000)
+            " && c.includes('-'); }); }", timeout=15000)
         await page.wait_for_function(
             "() => document.getElementById('entry-new_polarity').value === ''", timeout=15000)
         print("D001 -> GB01 added with '-', picker back to unset")

@@ -94,8 +94,10 @@ def isa_data_entry_ui() -> ui.Tag:
                 ),
                 ui.input_action_button("add_connection", t("entry.add_connection"),
                                        class_="btn btn-primary",
-                                       style="align-self: end;"),
-                col_widths=(3, 3, 2, 2, 2),
+                                       style="align-self: start;"),
+                # Room for "Reinforcing (+)": the sign must not be cut off. The
+                # button goes on a second row.
+                col_widths=(3, 3, 3, 3, 3),
             ),
             # Off-rule warning for the chosen pair (link_rules.note_for);
             # empty for canonical/extension/untyped pairs. The link still saves.
