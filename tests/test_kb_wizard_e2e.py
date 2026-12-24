@@ -10,7 +10,7 @@ Seven steps, in the spec's order:
      check that typing into a `data-row` input reaches the server.
   5. Back to step 2 and Next again: the country order is unchanged.
   6. Finish, then the report preview carries a Regional Context section.
-  7. About's `#about-reference-data` shows "vendored" and "R v1.35.6".
+  7. About's `#about-reference-data` shows "vendored" and "R v1.37.16".
 
 The runner (tests/run_e2e.py) launches the server with SESPY_R_DATA_DIR=off,
 so all reference data is the vendored copy. Every selector is scoped by id
@@ -28,7 +28,7 @@ from _testmode import export_value, snapshot
 from playwright.async_api import async_playwright
 
 URL = "http://127.0.0.1:8000"
-R_TAG = "v1.35.6"
+R_TAG = "v1.37.16"
 # Not the option order (LT comes before PL in the Baltic list), so a
 # selectize rebuilt in DOM order would fail step 5.
 CODES = ["PL", "LT"]

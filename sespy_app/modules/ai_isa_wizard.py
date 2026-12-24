@@ -749,6 +749,7 @@ def ai_isa_wizard_ui() -> ui.Tag:
             " { display: inline-block; vertical-align: middle; }"
             " tr.wiz-sugg td.wiz-pol { min-width: 12.5rem; }"
             " tr.wiz-sugg td.wiz-pol select { width: 11rem; }"
+            " tr.wiz-sugg .sespy-sign-source { display: block; margin-left: 1.2em; }"
             # The column header names the picker; its label stays for screen
             # readers.
             " tr.wiz-sugg td.wiz-pol label { position: absolute; width: 1px;"
@@ -883,15 +884,33 @@ def ai_isa_wizard_server(
     # ---- Suggestion rows (#41) ----------------------------------------------
 
     def _new_review_set(table: str, items: list[ConnectionSuggestion]) -> None:
-        """Start `table`'s next suggestion set, with nothing picked."""
+        """Start `table`'s next suggestion set.
+
+        The rule-based set is rebuilt on every Next into the review step, so
+        rows between two unchanged elements keep what the user did (R 1.37.2).
+        An element that was removed, renamed or renumbered gives other keys:
+        its rows start afresh, as evidence may no longer hold. A Claude set
+        always starts with nothing picked."""
         with reactive.isolate():
             labels = {e.id: e.label for e in project_data.get().isa_data.elements}
-        for key in review_rows[table]:
-            del review[key]
+        old = {key: review.pop(key) for key in review_rows[table]}
+        if table != "sp3":
+            old = {}
         review_rows[table] = _row_keys(table, items, labels)
         for key, s in zip(review_rows[table], items, strict=True):
-            review[key] = _RowEdit.of(s)
+            edit = old.get(key) or _RowEdit.of(s)
+            edit.seen = edit.sign or ""     # what the new picker starts with
+            review[key] = edit
         review_gen[table] += 1
+
+    def _reset_review() -> None:
+        """Start over: no suggestions, no picks, and no Claude table (or late
+        Claude result) from the previous run."""
+        _new_review_set("sp3", [])
+        _new_review_set("sp4", [])
+        wizard_suggestions_sp3.set([])
+        wizard_claude_status.set(_ClaudeIdle())
+        wizard_claude_generation.set(wizard_claude_generation.get() + 1)
 
     def _sync_review() -> None:
         """Take the rows' current input values into `review`."""
@@ -925,6 +944,7 @@ def ai_isa_wizard_server(
         if len(project_data.get().isa_data.elements) == 0:
             # Empty project — start directly without modal.
             wizard_answers.set({})
+            _reset_review()
             wizard_completed.set(False)
             wizard_step.set(0)
             wizard_active.set(True)
@@ -974,6 +994,7 @@ def ai_isa_wizard_server(
         freeform_counts.set({})
         pending.set({})
         _bump_gen(_freeform_targets)   # rows of the previous run never resurface
+        _reset_review()
         wizard_completed.set(False)
         wizard_active.set(True)
         wizard_step.set(0)
@@ -1482,13 +1503,14 @@ def ai_isa_wizard_server(
         if wizard_step.get() == 11:
             # Defensively dismiss any open consent modal.
             ui.modal_remove()
+            _sync_review()      # the rule-based picks are kept for the next visit
             _new_review_set("sp4", [])
             wizard_claude_status.set(_ClaudeIdle())
             # Bump generation; in-flight task results will fail the staleness check.
             wizard_claude_generation.set(
                 wizard_claude_generation.get() + 1
             )
-            # wizard_suggestions_sp3 will be repopulated on the next 10->11.
+            # wizard_suggestions_sp3 is rebuilt on the next 10->11.
         if wizard_step.get() <= 0:
             return  # can't go before step 0
         new_step_idx = wizard_step.get() - 1

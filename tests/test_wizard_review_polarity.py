@@ -134,6 +134,13 @@ def _wizard(monkeypatch):
     def server(input, output, session):
         pd = reactive.value(Project.from_isa(IsaData()))
         holder.append(pd)
+
+        @reactive.effect
+        @reactive.event(session.make_scope("wizard").input["test_empty_project"],
+                        ignore_init=True)
+        def _():                                    # as another page would
+            pd.set(Project.from_isa(IsaData()))
+
         ai_isa_wizard_server("wizard", project_data=pd, event_bus=create_event_bus(),
                              translator=TR)
 
@@ -141,16 +148,24 @@ def _wizard(monkeypatch):
         yield ts.make_scope("wizard"), holder
 
 
-def _drive_to_review(scope):
-    clicks = {"n": 0}
+def _clicker(scope):
+    clicks = {}
 
     def click(btn):
         scope.set_inputs(**{btn: 0}) if btn not in clicks else None
         clicks.setdefault(btn, 0)
         clicks[btn] += 1
         scope.set_inputs(**{btn: clicks[btn]})
+    return click
 
+
+def _drive_to_review(scope, click=None, *, replace=False):
+    """`click` from an earlier run keeps counting its buttons; `replace`
+    confirms the "Start over?" dialog."""
+    click = click or _clicker(scope)
     click("wizard_start")
+    if replace:
+        click("wizard_replace")
     answers = {0: ("answer_regional_sea", "baltic"), 1: ("answer_ecosystem_type", "Open coast"),
                2: ("answer_countries", ["LT"]), 3: ("answer_main_issue", ["Eutrophication"])}
     for step in range(11):
@@ -367,6 +382,116 @@ def test_pick_never_moves_to_another_connection(monkeypatch):
         click("wizard_finish")
         assert _saved(holder) == [(b.data["from-id"], b.data["to-id"], "+")]
         assert a.sign is None
+
+
+# ---- Back, Start over and re-renders keep or drop the picks --------------------
+
+def _html(scope):
+    return scope.get_output("wizard_step_render").value["html"]
+
+
+def _step(scope):
+    return scope.get_export("step").value
+
+
+def _rename(scope, target, name):
+    gen = scope.get_export("gen").value[target]
+    scope.set_inputs(**{f"entry_{gen}_{target}_0": name})
+
+
+def test_back_next_keeps_picks_when_elements_unchanged(monkeypatch):
+    with _wizard(monkeypatch) as (scope, holder):
+        html, click = _drive_to_review(scope)
+        r = next(r for r in review_rows(html) if not r.sign)
+        scope.set_inputs(**{r.input("pol"): "-", r.input("swap"): True,
+                            r.input("accept"): True})
+        click("wizard_back")
+        assert _step(scope) == 10
+        click("wizard_next")
+        after = {x.data["row"]: x for x in review_rows(_html(scope))}[r.data["row"]]
+        assert after.sign == "-" and after.checked("swap") and after.checked("accept")
+        # A row nobody touched still has its evidence.
+        assert _evidenced(_html(scope)).source.startswith("from: ")
+        click("wizard_finish")                       # the new inputs never reported
+        assert _saved(holder) == [(r.data["to-id"], r.data["from-id"], "-")]
+
+
+def test_renamed_element_resets_only_its_rows(monkeypatch):
+    with _wizard(monkeypatch) as (scope, _holder):
+        html, click = _drive_to_review(scope)
+        scope.set_inputs(**{r.input(c): v for r in review_rows(html)
+                            for c, v in (("pol", "-"), ("accept", True))})
+        click("wizard_back")
+        _rename(scope, "responses", "Fishing quota rules")
+        click("wizard_next")
+        rows = review_rows(_html(scope))
+        renamed = [r for r in rows if "Fishing quota rules"
+                   in (r.data["from-label"], r.data["to-label"])]
+        others = [r for r in rows if r not in renamed]
+        assert renamed and others
+        assert not any(r.checked("accept") for r in renamed)
+        assert all(r.sign is None or r.source for r in renamed)
+        assert all(r.checked("accept") and r.sign == "-" for r in others)
+
+
+def test_back_drops_sp4_entries(monkeypatch):
+    def one(state):
+        return _outcome(_pair(state, "Drivers", "Activities"))
+    with _claude_wizard(monkeypatch, one, one) as (scope, holder):
+        _drive, click = _drive_to_review(scope)
+        click("wizard_claude_generate")
+        click("wizard_claude_consent_confirm")
+        (r,) = review_rows(_wait_sp4(scope), "sp4")
+        scope.set_inputs(**{r.input("pol"): "-", r.input("accept"): True})
+        click("wizard_back")
+        click("wizard_next")
+        assert review_rows(_html(scope), "sp4") == []
+        click("wizard_claude_generate")
+        (r2,) = review_rows(_wait_sp4(scope), "sp4")
+        assert r2.sign is None and not r2.checked("accept")
+        click("wizard_finish")
+        assert _saved(holder) == []
+
+
+@pytest.mark.parametrize("emptied", [False, True])
+def test_start_over_empties_state(monkeypatch, emptied):
+    """Both ways back in: the "Start over?" dialog, and Start on a project
+    that was emptied elsewhere. The same names give the same ids and labels."""
+    def one(state):
+        return _outcome(_pair(state, "Drivers", "Activities"))
+    with _claude_wizard(monkeypatch, one) as (scope, holder):
+        html, click = _drive_to_review(scope)
+        click("wizard_claude_generate")
+        click("wizard_claude_consent_confirm")
+        html = _wait_sp4(scope)
+        scope.set_inputs(**{r.input(c): v for r in review_rows(html) + review_rows(html, "sp4")
+                            for c, v in (("pol", "-"), ("accept", True))})
+        click("wizard_finish")
+        assert _saved(holder)
+        if emptied:
+            click("test_empty_project")
+            assert _saved(holder) == []
+        html, click = _drive_to_review(scope, click, replace=not emptied)
+        assert not any(r.checked("accept") for r in review_rows(html))
+        assert all(r.sign is None or r.source for r in review_rows(html))
+        assert review_rows(html, "sp4") == []        # not last run's Claude table
+
+
+def test_pick_survives_claude_rerender(monkeypatch):
+    def one(state):
+        return _outcome(_pair(state, "Drivers", "Activities"))
+    with _claude_wizard(monkeypatch, one) as (scope, holder):
+        html, click = _drive_to_review(scope)
+        r = next(r for r in review_rows(html) if not r.sign)
+        scope.set_inputs(**{r.input("pol"): "-", r.input("accept"): True})
+        click("wizard_claude_generate")
+        click("wizard_claude_consent_confirm")
+        html = _wait_sp4(scope)
+        after = {x.data["row"]: x for x in review_rows(html)}[r.data["row"]]
+        assert after.sign == "-" and after.checked("accept")
+        assert after.input("pol") == r.input("pol")   # same set, same input
+        click("wizard_finish")
+        assert _saved(holder) == [(r.data["from-id"], r.data["to-id"], "-")]
 
 
 # ---- rating hint ---------------------------------------------------------------

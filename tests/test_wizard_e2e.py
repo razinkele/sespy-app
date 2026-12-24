@@ -498,33 +498,99 @@ async def case_claude_button_not_rendered_without_env_key(page):
     assert button is None, "expected no button without ANTHROPIC_API_KEY"
 
 
-async def case_review_flip_and_reverse(page):
-    """Feedback #17: a suggestion's polarity switch and reverse control update
-    the row in the browser (delegated JS in ai_isa_wizard_ui) and Finish saves
-    the edited connection."""
-    print("\n=== case 8: review step — flip polarity and reverse a suggestion ===")
-    await _drive_to_step_11(page)
-    await page.wait_for_selector("tr.wiz-sugg", timeout=60000)
-    row = await page.evaluate(
-        "() => { const r = document.querySelector('tr.wiz-sugg'); return {...r.dataset}; }")
-    await page.click("#wizard-pol_sp3_0")
-    await page.click("#wizard-swap_sp3_0")
-    await page.wait_for_timeout(300)
-    shown = await page.evaluate(
-        "() => { const r = document.querySelector('tr.wiz-sugg');"
-        " return {src: r.querySelector('.wiz-src').textContent,"
-        " pol: r.querySelector('.wiz-pol-label').textContent,"
-        " rat: r.querySelector('.wiz-rat').textContent}; }")
-    flipped = "−" if row["pol"] == "+" else "+"
-    verb = row["vneg"] if row["pol"] == "+" else row["vpos"]
-    assert shown["src"] == row["toId"], (shown, row)
-    assert shown["pol"] == flipped, (shown, row)
-    assert shown["rat"] == f"{row['toLabel']} {verb} {row['fromLabel']}", (shown, row)
-    await page.click("#wizard-accept_sp3_0")
+def _sugg(i: int, inner: str = "", table: str = "sp3") -> str:
+    """A suggestion row by its stable hook (its input ids carry the number of
+    the suggestion set)."""
+    return f'tr.wiz-sugg[data-row="{table}_{i}"] {inner}'.strip()
+
+
+async def _shown(page, i: int) -> dict:
+    """What a suggestion row shows, plus its data-* attributes."""
+    return await page.evaluate(
+        "(s) => { const r = document.querySelector(s);"
+        " const q = c => r.querySelector(c);"
+        " return {src: q('.wiz-src').textContent, tgt: q('.wiz-tgt').textContent,"
+        " glyph: q('.wiz-pol-label').textContent, rat: q('.wiz-rat').textContent,"
+        " sign: q('.wiz-pol select').value, swap: q('.wiz-swap input').checked,"
+        " accept: q('.wiz-accept input').checked,"
+        " from: (q('.sespy-sign-source') || {textContent: ''}).textContent,"
+        " marked: r.classList.contains('wiz-needs-sign'), data: {...r.dataset}}; }",
+        _sugg(i))
+
+
+async def _first_row(page, *, signed: bool) -> int:
+    """Index of the first rule-based row with (or without) an evidenced sign."""
+    await page.wait_for_selector(_sugg(0, ".wiz-pol select.shiny-bound-input"), timeout=60000)
+    pols = await page.evaluate(
+        "() => Array.from(document.querySelectorAll('tr.wiz-sugg'), r => r.dataset.pol)")
+    return next(i for i, p in enumerate(pols) if bool(p) is signed)
+
+
+async def _finish_and_count(page) -> str:
     await page.click("#wizard-wizard_finish")
     await page.wait_for_selector("#wizard-wizard_step_render .wizard-complete", timeout=30000)
-    panel = await page.evaluate(
+    return await page.evaluate(
         "() => document.querySelector('#wizard-wizard_step_render .wizard-complete').innerText")
+
+
+async def case_sign_pick_back_finish(page):
+    """#41: Finish needs a sign on every accepted row, and Back keeps picks."""
+    print("\n=== case 9: Finish needs a sign; a pick survives Back and Next ===")
+    await _drive_to_step_11(page)
+    i = await _first_row(page, signed=False)
+    row = await _shown(page, i)
+    assert (row["sign"], row["glyph"], row["from"]) == ("", "", ""), row
+    assert row["rat"] == f"{row['data']['fromLabel']} affects {row['data']['toLabel']}", row
+    await page.click(_sugg(i, ".wiz-accept input"))
+    await page.click("#wizard-wizard_finish")
+    await page.wait_for_function(
+        "() => Array.from(document.querySelectorAll("
+        "'#shiny-notification-panel .shiny-notification'))"
+        ".some(n => n.textContent.includes('1 connections need a sign'))", timeout=30000)
+    await page.wait_for_selector(_sugg(i) + ".wiz-needs-sign", timeout=10000)
+    assert await page.query_selector("#wizard-wizard_finish"), "Finish left the review step"
+
+    await page.select_option(_sugg(i, ".wiz-pol select"), "-")
+    picked = await _shown(page, i)
+    wanted = f"{row['data']['fromLabel']} {row['data']['vneg']} {row['data']['toLabel']}"
+    assert (picked["glyph"], picked["rat"], picked["marked"]) == ("\u2212", wanted, False), picked
+    await page.click("#wizard-wizard_back")
+    await page.wait_for_selector(_row("responses", 0), timeout=30000)
+    await page.click("#wizard-wizard_next")
+    await page.wait_for_selector(_sugg(i, ".wiz-pol select.shiny-bound-input"), timeout=30000)
+    after = await _shown(page, i)
+    keys = ("src", "tgt", "sign", "glyph", "rat", "accept", "swap")
+    assert {k: after[k] for k in keys} == {k: picked[k] for k in keys}, (picked, after)
+    assert after["sign"] == "-" and after["accept"], after
+    panel = await _finish_and_count(page)
+    assert "1 connections" in panel, panel
+    print("  ok (refused without a sign; pick kept over Back/Next; 1 connection saved)")
+
+
+async def case_review_flip_and_reverse(page):
+    """Feedback #17 and #41: a suggestion's sign picker and reverse control
+    update the row in the browser (delegated JS in ai_isa_wizard_ui) and
+    Finish saves the edited connection."""
+    print("\n=== case 8: review step — reverse a suggestion and pick its sign ===")
+    await _drive_to_step_11(page)
+    i = await _first_row(page, signed=True)
+    row = await _shown(page, i)
+    d = row["data"]
+    assert row["sign"] == d["pol"] and row["from"].startswith("from: "), row
+    # Reversing an evidenced row clears its sign and its citation.
+    await page.click(_sugg(i, ".wiz-swap input"))
+    rev = await _shown(page, i)
+    assert (rev["src"], rev["tgt"]) == (d["toId"], d["fromId"]), rev
+    assert (rev["sign"], rev["glyph"], rev["from"]) == ("", "", ""), rev
+    assert rev["rat"] == f"{d['toLabel']} affects {d['fromLabel']}", rev
+    # The evidence's sign, picked again, is the user's choice: no citation.
+    await page.select_option(_sugg(i, ".wiz-pol select"), d["pol"])
+    rev = await _shown(page, i)
+    verb = d["vpos"] if d["pol"] == "+" else d["vneg"]
+    assert rev["glyph"] == ("+" if d["pol"] == "+" else "\u2212") and rev["from"] == "", rev
+    assert rev["rat"] == f"{d['toLabel']} {verb} {d['fromLabel']}", rev
+    await page.click(_sugg(i, ".wiz-accept input"))
+    panel = await _finish_and_count(page)
     assert "1 connections" in panel, panel
     print("  ok (row updated in the browser; Finish saved 1 connection)")
 
@@ -566,7 +632,7 @@ async def case_claude_consent_then_confirm_yields_auth_error(page):
     await page.wait_for_selector("text=Claude API: invalid API key",
                                   timeout=15000)
     # SP3 table still visible (side-by-side fallback semantics).
-    await page.wait_for_selector("#wizard-accept_sp3_0", timeout=2000)
+    await page.wait_for_selector(_sugg(0, ".wiz-accept input"), timeout=2000)
 
 
 async def case_back_from_step_11_dismisses_consent_modal(page):
@@ -631,9 +697,10 @@ async def main_no_key():
         await case_validation_failure(page)
         await case_claude_button_not_rendered_without_env_key(page)
         await case_review_flip_and_reverse(page)
+        await case_sign_pick_back_finish(page)
 
         await page.screenshot(path="tests/screenshots/wizard_e2e.png")
-        print("\nwizard e2e: 8 cases passed (no-key mode)")
+        print("\nwizard e2e: 9 cases passed (no-key mode)")
         await browser.close()
 
 
