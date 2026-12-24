@@ -747,9 +747,10 @@ def ai_isa_wizard_ui() -> ui.Tag:
             " tr.wiz-sugg .wiz-pol-label { display: inline-block; width: 1em; }"
             " tr.wiz-sugg td.wiz-pol .shiny-input-container"
             " { display: inline-block; vertical-align: middle; }"
-            " tr.wiz-sugg td.wiz-pol { min-width: 12.5rem; }"
+            " tr.wiz-sugg td.wiz-pol { white-space: nowrap; }"
             " tr.wiz-sugg td.wiz-pol select { width: 11rem; }"
-            " tr.wiz-sugg .sespy-sign-source { display: block; margin-left: 1.2em; }"
+            " tr.wiz-sugg .sespy-sign-source { display: block; margin-left: 1.2em;"
+            " white-space: normal; max-width: 12rem; }"
             # The column header names the picker; its label stays for screen
             # readers.
             " tr.wiz-sugg td.wiz-pol label { position: absolute; width: 1px;"
