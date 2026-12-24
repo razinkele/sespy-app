@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import shiny
 from _paths import TRANSLATIONS
+from _wizard_rows import rows as review_rows
 from sespy import i18n, r_kb
 from sespy.autosave import read_autosave, write_autosave
 from sespy.data_structure import Connection, ConnectionSuggestion, Element, IsaData, Project
@@ -79,22 +80,20 @@ def _drive(scope, names):
 
 
 def _rows(html):
-    """[(src, tgt, pol, strength, confidence)] from the rule-based table."""
-    out = []
-    for tr in re.findall(r'<tr[^>]*class="wiz-sugg"[^>]*>.*?</tr>', html, re.S):
-        src = re.search(r'data-from-id="([^"]+)"', tr).group(1)
-        tgt = re.search(r'data-to-id="([^"]+)"', tr).group(1)
-        pol = re.search(r'data-pol="([+-])"', tr).group(1)
-        st = re.search(r'class="wiz-str"[^>]*>([^<]*)<', tr).group(1).lower()  # shown translated (English here)
-        cf = re.search(r'class="wiz-conf"[^>]*>([^<]*)<', tr).group(1)
-        out.append((src, tgt, pol, st, int(cf)))
-    return out
+    """[(src, tgt, pol or None, strength, confidence)] from the rule-based
+    table (strength is shown translated; English here)."""
+    return [(r.data["from-id"], r.data["to-id"], r.sign,
+             r.cell("wiz-str").lower(), int(r.cell("wiz-conf")))
+            for r in review_rows(html)]
 
 
 def _accept_all(scope, html):
-    n = len(set(re.findall(r'id="wizard-accept_sp3_(\d+)"', html)))
-    scope.set_inputs(**{f"accept_sp3_{i}": True for i in range(n)})
-    return n
+    """Tick every rule-based row, choosing "+" where there is no evidence
+    (Finish needs a sign on every accepted row, #41)."""
+    found = review_rows(html)
+    scope.set_inputs(**{r.input("accept"): True for r in found},
+                     **{r.input("pol"): r.sign or "+" for r in found})
+    return len(found)
 
 
 def _conns(holder):
@@ -111,19 +110,21 @@ def test_accept_writes_strength_and_confidence(monkeypatch):
         click("wizard_finish")
         saved = {(c.source, c.target, c.polarity): (c.strength, c.confidence)
                  for c in _conns(holder)}
-        assert saved == {(s, t, p): (st, cf) for s, t, p, st, cf in rows}
+        assert saved == {(s, t, p or "+"): (st, cf) for s, t, p, st, cf in rows}
 
 
 def test_flip_and_reverse_keep_strength_confidence(monkeypatch):
     with _wizard(monkeypatch) as (scope, holder):
         html, click = _drive(scope, KB_NAMES)
         src, tgt, pol, st, cf = _rows(html)[0]
-        scope.set_inputs(**{f"accept_sp3_{i}": False for i in range(len(_rows(html)))})
-        scope.set_inputs(accept_sp3_0=True, pol_sp3_0=(pol != "+"), swap_sp3_0=True)
+        flipped = "-" if pol == "+" else "+"
+        row = review_rows(html)[0]
+        scope.set_inputs(**{row.input("accept"): True, row.input("pol"): flipped,
+                            row.input("swap"): True})
         click("wizard_finish")
         (c,) = _conns(holder)
         assert (c.source, c.target) == (tgt, src)
-        assert c.polarity == ("-" if pol == "+" else "+")
+        assert c.polarity == flipped
         assert (c.strength, c.confidence) == (st, cf)
 
 
@@ -143,7 +144,7 @@ def _headers(html):
 def test_rule_table_shows_strength_and_confidence_columns(monkeypatch):
     monkeypatch.setattr(i18n, "_default_translator", TR)
     sugg = [ConnectionSuggestion("D001", "A001", "+", 0.8, "r", "strong", 4)]
-    html = str(_render_suggestions_table(sugg, prefix="accept_sp3_", title="T",
+    html = str(_render_suggestions_table(sugg, table="sp3", title="T",
                                          rule_based=True))
     assert _headers(html) == ["#", "Source", "Target", "Polarity", "Reverse",
                               "Strength", "Confidence", "Rationale", "Accept"]
@@ -153,7 +154,7 @@ def test_rule_table_shows_strength_and_confidence_columns(monkeypatch):
 def test_claude_table_labels_score(monkeypatch):
     monkeypatch.setattr(i18n, "_default_translator", TR)
     sugg = [ConnectionSuggestion("D001", "A001", "+", 0.8, "r")]
-    html = str(_render_suggestions_table(sugg, prefix="accept_sp4_", title="T"))
+    html = str(_render_suggestions_table(sugg, table="sp4", title="T"))
     assert _headers(html) == ["#", "Source", "Target", "Polarity", "Reverse",
                               "Score", "Rationale", "Accept"]
     assert "0.80" in html
@@ -230,7 +231,7 @@ def _generate_with_claude(monkeypatch, scope, click, outcome):
     html = ""
     while time.time() < deadline:
         html = scope.get_output("wizard_step_render").value["html"]
-        if 'id="wizard-accept_sp4_0"' in html:
+        if review_rows(html, "sp4"):
             return html
         time.sleep(0.2)
     raise AssertionError("Claude table never rendered")
@@ -245,15 +246,16 @@ def test_claude_row_with_higher_relevance_beats_kb_exact_rule_row(monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
         html, click = _drive(scope, KB_NAMES)
         rule = _rows(html)
-        exact = next(r for r in rule if r[3] == "strong" or r[4] == 4)
+        exact = next(r for r in rule if r[2] and (r[3] == "strong" or r[4] == 4))
         assert exact[4] == 4, "need a KB-exact rule row"
         src, tgt, pol = exact[:3]
-        claude = ConnectionSuggestion(src, tgt, pol, 1.0, "claude says so",
+        claude = ConnectionSuggestion(src, tgt, None, 1.0, "claude says so",
                                       "medium", 3)
         html = _generate_with_claude(monkeypatch, scope, click,
                                      _claude_outcome(claude))
         n = _accept_all(scope, html)
-        scope.set_inputs(accept_sp4_0=True)
+        (row,) = review_rows(html, "sp4")
+        scope.set_inputs(**{row.input("pol"): pol, row.input("accept"): True})
         click("wizard_finish")
         saved = [c for c in _conns(holder)
                  if (c.source, c.target, c.polarity) == (src, tgt, pol)]
@@ -271,11 +273,12 @@ def test_finish_with_claude_rows_only(monkeypatch):
         assert not _rows(html)
         with reactive.isolate():
             ids = {e.type: e.id for e in holder[0][0].get().isa_data.elements}
-        claude = ConnectionSuggestion(ids["Drivers"], ids["Activities"], "+",
+        claude = ConnectionSuggestion(ids["Drivers"], ids["Activities"], None,
                                       0.9, "claude only", "medium", 3)
         html = _generate_with_claude(monkeypatch, scope, click,
                                      _claude_outcome(claude))
-        scope.set_inputs(accept_sp4_0=True)
+        (row,) = review_rows(html, "sp4")
+        scope.set_inputs(**{row.input("pol"): "+", row.input("accept"): True})
         click("wizard_finish")
         conns = _conns(holder)
         assert [(c.source, c.target, c.polarity, c.strength, c.confidence)

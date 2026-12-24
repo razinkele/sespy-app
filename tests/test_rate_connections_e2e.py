@@ -19,6 +19,50 @@ async def _set_select(page, el_id: str, value: str):
     )
 
 
+def _row(n: int) -> str:
+    return f"#rate-connections_table table tbody tr:nth-child({n}) td"
+
+
+async def _mine(page, n: int) -> list[str]:
+    """Row n's "#ratings" and "mine" cells."""
+    cells = await page.locator(_row(n)).all_text_contents()
+    return [c.strip() for c in cells[6:8]]
+
+
+async def _wait_sign(page, value: str):
+    """The editor's picker reads `value`, and so does the server's input."""
+    state = None
+    for _ in range(30):
+        state = await page.evaluate(
+            """() => { const s = document.getElementById('rate-ed_polarity');
+              return [s && s.value, Shiny.shinyapp.$inputValues['rate-ed_polarity']]; }""")
+        if state == [value, value]:
+            return
+        await page.wait_for_timeout(500)
+    raise AssertionError(f"picker [shown, sent] should be {value!r}: {state}")
+
+
+async def _open_row(page, n: int):
+    """Click row n and wait for ITS editor: the previous row's editor stays up
+    until the server answers, and a pick made there is lost."""
+    await page.evaluate("document.getElementById('rate-ed_polarity').dataset.old = '1'")
+    await page.click(_row(n) + ":first-child")
+    await page.wait_for_selector("#rate-ed_polarity:not([data-old])", timeout=15000)
+
+
+async def _save_refused(page, n: int):
+    """Save says a sign is needed and row n stays unrated."""
+    toast = page.locator(".shiny-notification", has_text="Choose a sign before saving")
+    for _ in range(await toast.count()):
+        await toast.first.locator(".shiny-notification-close").click()
+        await page.wait_for_timeout(500)
+    assert await toast.count() == 0
+    await page.click("#rate-save_rating")
+    await toast.first.wait_for(timeout=15000)
+    await page.wait_for_timeout(500)
+    assert await _mine(page, n) == ["0", "—"], await _mine(page, n)
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
@@ -49,7 +93,21 @@ async def main():
         await page.click(RATE_ROW)
         await page.wait_for_selector("#rate-save_rating", timeout=30000)  # editor rendered
 
+        # 3b. No sign is chosen (#41): Save is refused. A sign picked for one
+        #     row and not saved does not carry over to the next row.
+        await _wait_sign(page, "")
+        await _save_refused(page, 1)
+        await _set_select(page, "rate-ed_polarity", "+")
+        await _wait_sign(page, "+")
+        await _open_row(page, 2)
+        await _wait_sign(page, "")
+        await _save_refused(page, 2)
+        await _open_row(page, 1)
+        await _wait_sign(page, "")
+        print("rate connections needs a sign: OK")
+
         # 4. Set a rating and save.
+        await _set_select(page, "rate-ed_polarity", "+")
         await page.evaluate(
             "() => { const s=document.getElementById('rate-ed_strength');"
             " if(s){ s.value='strong'; s.dispatchEvent(new Event('change',{bubbles:true})); } }"
@@ -112,9 +170,10 @@ async def main():
         assert "blind mode" in blind_txt.lower(), f"blind placeholder not shown: {blind_txt!r}"
         assert "/" not in blind_txt, f"peer rating value leaked under blind mode: {blind_txt!r}"
 
-        # 4. Rate it with OPPOSITE polarity ("-") via a native click (the repo's
-        #    proven radio idiom — a synthetic .checked may not register), then save.
-        await page.click("#rate-ed_polarity input[value='-']")
+        # 4. The first rater's "+" is not this rater's: the picker is unset.
+        #    Rate it with the OPPOSITE sign, then save.
+        await _wait_sign(page, "")
+        await _set_select(page, "rate-ed_polarity", "-")
         await page.click("#rate-save_rating")
 
         # 4b. Assert the 2nd-rater save landed (#ratings -> 2) BEFORE polling for
@@ -131,6 +190,10 @@ async def main():
                 break
         assert saved2, f"2nd-rater save did not land (#ratings != 2): {cells2}"
 
+        # Saving redraws the "Rating as" list: it stays on the 2nd rater.
+        await page.wait_for_timeout(1000)
+        assert await page.input_value("#rate-rater") == ngo_id, "saving changed the rater"
+
         # Reveal: rater 2 has now submitted, so blind mode reveals the full peer list.
         # Re-click the row to ensure sel_idx is current (DataGrid may deselect on re-render).
         await page.click(RATE_ROW)
@@ -144,6 +207,8 @@ async def main():
                 reveal = True
                 break
         assert reveal, f"blind mode did not reveal after submit: {rtxt!r}"
+        assert "+/strong" in rtxt and "-/medium" in rtxt, f"signs as chosen: {rtxt!r}"
+        await _wait_sign(page, "-")  # an existing rating opens on its own sign
 
         # 5. Poll until the first row's disagreement cell shows the contested marker.
         contested = False

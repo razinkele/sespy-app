@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 import shiny
 from _paths import TRANSLATIONS
+from _wizard_rows import rows as review_rows
 from sespy import i18n
 from sespy.data_structure import IsaData, Project
 from shiny import reactive
@@ -30,6 +31,11 @@ from sespy_app.modules.ai_isa_wizard import ai_isa_wizard_server
 ROOT = Path(__file__).resolve().parents[1]
 TR = Translator(translations=load_translations(TRANSLATIONS))
 LANGS = ("en", "es", "fr", "de", "lt", "pt", "it", "no", "el")
+# Names with R knowledge-base matches, so the review step has rows.
+KB_NAMES = {"drivers": "Food security", "activities": "Commercial fishing",
+            "pressures": "Overfishing", "states": "Fish stock decline",
+            "impacts": "Reduced fish provisioning", "welfare": "Income",
+            "responses": "Fishing quotas"}
 FREEFORM = ["drivers", "activities", "pressures", "states", "impacts", "welfare", "responses"]
 
 
@@ -56,7 +62,7 @@ class _Wiz:
         with reactive.isolate():
             return self.holder[0].get()
 
-    def run_to_finish(self) -> None:
+    def run_to_review(self, names: dict[str, str] | None = None) -> None:
         self.click("wizard_start")
         answers = {0: ("answer_regional_sea", "baltic"),
                    1: ("answer_ecosystem_type", "Open coast"),
@@ -69,17 +75,21 @@ class _Wiz:
             else:
                 target = FREEFORM[step - 4]
                 gen = self.scope.get_export("gen").value[target]   # K1 row-id generation
-                self.scope.set_inputs(**{f"entry_{gen}_{target}_0": f"Item {step}"})
+                self.scope.set_inputs(**{f"entry_{gen}_{target}_0":
+                                         (names or {}).get(target, f"Item {step}")})
             self.click("wizard_next")
-        n_sugg = len(set(re.findall(r'id="wizard-accept_sp3_(\d+)"', self.html())))
-        self.scope.set_inputs(**{f"accept_sp3_{i}": False for i in range(n_sugg)})
+
+    def run_to_finish(self) -> None:
+        self.run_to_review()
         self.click("wizard_finish")
 
 
 @contextmanager
 def _wizard(monkeypatch, project: Project | None = None):
     monkeypatch.setattr(i18n, "_default_translator", TR)
-    monkeypatch.setattr(shiny.ui, "notification_show", lambda *a, **kw: None)
+    toasts: list[str] = []
+    monkeypatch.setattr(shiny.ui, "notification_show", lambda m, **kw: toasts.append(str(m)))
+    messages: list[tuple[str, dict]] = []
     modals: list[str] = []
     monkeypatch.setattr(shiny.ui, "modal_show", lambda m, **kw: modals.append(str(m)))
     monkeypatch.setattr(shiny.ui, "modal_remove", lambda **kw: None)
@@ -87,13 +97,19 @@ def _wizard(monkeypatch, project: Project | None = None):
     start = project or Project.from_isa(IsaData())
 
     def server(input, output, session):
+        async def record(kind, message):
+            messages.append((kind, message))
+
+        monkeypatch.setattr(session, "send_custom_message", record)
         pd = reactive.value(start)
         holder.append(pd)
         ai_isa_wizard_server("wizard", project_data=pd, event_bus=create_event_bus(),
                              translator=TR)
 
     with test_server(server) as ts:
-        yield _Wiz(ts, holder, modals)
+        wiz = _Wiz(ts, holder, modals)
+        wiz.toasts, wiz.messages = toasts, messages
+        yield wiz
 
 
 def test_finish_shows_a_completion_panel_not_a_fresh_start(monkeypatch):
@@ -109,6 +125,42 @@ def test_finish_shows_a_completion_panel_not_a_fresh_start(monkeypatch):
         assert 'id="wizard-wizard_start"' in html
         assert TR.t("wizard.start_over") in html
         assert "Click Start Wizard to begin" not in html
+
+
+def test_finish_refused_while_accepted_row_unsigned(monkeypatch):
+    with _wizard(monkeypatch) as wiz:
+        wiz.run_to_review(KB_NAMES)
+        rows = review_rows(wiz.html())
+        signed = next(r for r in rows if r.sign)
+        first, second = [r for r in rows if not r.sign][:2]
+        wiz.scope.set_inputs(**{r.input("accept"): True for r in (signed, second, first)})
+        wiz.click("wizard_finish")
+        assert wiz.toasts[-1] == TR.t("polarity.finish_needs_sign").format(n=2)
+        # The browser is pointed at the first one in the table.
+        row_id = re.search(r'<tr[^>]* id="([^"]+)"', first.html).group(1)
+        assert wiz.messages == [("sespy_wizard_needs_sign", {"row": row_id})]
+        # Nothing is saved, not even the signed row, and the step stays open.
+        assert wiz.project().isa_data.connections == []
+        assert review_rows(wiz.html())
+        # Unticking one and signing the other lets it through.
+        wiz.scope.set_inputs(**{first.input("accept"): False, second.input("pol"): "-"})
+        wiz.click("wizard_finish")
+        assert len(wiz.project().isa_data.connections) == 2
+        assert TR.t("wizard.complete_title") in wiz.html()
+
+
+def test_finish_builds_only_signed_connections(monkeypatch):
+    """Unsigned rows that were not accepted do not hold Finish up."""
+    with _wizard(monkeypatch) as wiz:
+        wiz.run_to_review(KB_NAMES)
+        rows = review_rows(wiz.html())
+        signed = [r for r in rows if r.sign]
+        assert signed and len(signed) < len(rows)
+        wiz.scope.set_inputs(**{r.input("accept"): True for r in signed})
+        wiz.click("wizard_finish")
+        assert [(c.source, c.target, c.polarity) for c in wiz.project().isa_data.connections] \
+            == [(r.data["from-id"], r.data["to-id"], r.sign) for r in signed]
+        assert wiz.messages == []
 
 
 def test_start_over_asks_with_an_unmistakable_destructive_button(monkeypatch):

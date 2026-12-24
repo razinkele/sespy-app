@@ -54,6 +54,7 @@ from shiny.types import SilentException
 from sespy_app.event_bus import EventBus
 from sespy_app.i18n import Translator, t
 from sespy_app.kb_reads import add_reads
+from sespy_app.modules._sign_picker import read_sign, sign_picker
 
 if TYPE_CHECKING:
     from sespy.r_kb import Snapshot
@@ -316,36 +317,162 @@ def _render_freeform_multiple(
 
 
 ROW_JS = r"""
-// Feedback #17: keep a suggestion row's text in step with its polarity
-// switch and reverse control. Delegated, so it survives re-renders of the
-// step (a <script> inside the rendered step would not run).
+// Feedback #17 and #41: keep a suggestion row's text in step with its sign
+// picker and reverse control. Delegated, so it survives re-renders of the
+// step (a <script> inside the rendered step would not run). The rules are
+// those of _RowEdit.absorb and _row_text, which re-render the same row on the
+// server: change both together.
 document.addEventListener('change', function (e) {
   var row = e.target && e.target.closest ? e.target.closest('tr.wiz-sugg') : null;
   if (!row) return;
-  var pos = row.querySelector('.wiz-pol input').checked;
-  var sw = row.querySelector('.wiz-swap input').checked;
   var d = row.dataset;
-  row.querySelector('.wiz-pol-label').textContent = pos ? '+' : '−';
+  var picker = row.querySelector('.wiz-pol select');
+  var sw = row.querySelector('.wiz-swap input').checked;
+  if (d.evidenced && (sw || picker.value !== d.pol)) {
+    // The citation is for this sign in this direction only. Once either
+    // changes it is gone for good, and a reversed row needs a new sign.
+    d.evidenced = '';
+    row.querySelectorAll('.sespy-sign-source').forEach(function (n) { n.remove(); });
+    if (sw && picker.value === d.pol) {
+      picker.value = '';
+      picker.dispatchEvent(new Event('change', {bubbles: true}));
+      return;
+    }
+  }
+  var sign = picker.value;
+  if (sign) row.classList.remove('wiz-needs-sign');
+  row.querySelector('.wiz-pol-label').textContent =
+    sign === '-' ? '−' : sign;
   row.querySelector('.wiz-src').textContent = sw ? d.toId : d.fromId;
   row.querySelector('.wiz-tgt').textContent = sw ? d.fromId : d.toId;
-  var changed = sw || (pos !== (d.pol === '+'));
+  var changed = sw || (d.ownRationale !== '1' && sign !== d.pol);
   var from = sw ? d.toLabel : d.fromLabel, to = sw ? d.fromLabel : d.toLabel;
+  var verb = sign === '+' ? d.vpos : sign === '-' ? d.vneg : d.vnone;
   row.querySelector('.wiz-rat').textContent =
-    changed ? from + ' ' + (pos ? d.vpos : d.vneg) + ' ' + to : d.rat;
+    changed ? from + ' ' + verb + ' ' + to : d.rat;
+});
+// Finish was refused: point at the first accepted row without a sign.
+$(document).on('shiny:connected', function () {
+  Shiny.addCustomMessageHandler('sespy_wizard_needs_sign', function (m) {
+    document.querySelectorAll('tr.wiz-needs-sign').forEach(function (r) {
+      r.classList.remove('wiz-needs-sign');
+    });
+    var row = document.getElementById(m.row);
+    if (!row) return;
+    row.classList.add('wiz-needs-sign');
+    row.scrollIntoView({block: 'center'});
+    row.querySelector('.wiz-pol select').focus({preventScroll: true});
+  });
 });
 """
+
+
+@dataclass
+class _RowEdit:
+    """What the user did to one suggestion row (#41). Kept on the server per
+    connection, so a re-render of the step shows it again and Finish does not
+    depend on which inputs the browser has registered."""
+    sign: str | None
+    # `sign` is still the suggestion's own, backed by its citation.
+    evidenced: bool
+    swapped: bool = False
+    accepted: bool = False
+    # The picker value the browser reported last. A pick is a change of this,
+    # not a difference from `sign`: after Reverse clears the sign, the picker
+    # still reports the old one until the browser catches up.
+    seen: str = ""
+
+    @classmethod
+    def of(cls, s: ConnectionSuggestion) -> _RowEdit:
+        sign = read_sign(s.polarity)
+        return cls(sign=sign, evidenced=sign is not None, seen=sign or "")
+
+    def absorb(self, picked: str | None, swapped: bool | None,
+               accepted: bool | None) -> None:
+        """Take over the row's input values (None: not reported yet).
+
+        Evidence is for one sign in one direction: changing the sign, or
+        reversing the row, ends it for good. Reversing an evidenced row also
+        clears its sign, while a sign the user picked survives (as R)."""
+        if picked is not None and picked != self.seen:
+            self.seen = picked
+            self.sign = read_sign(picked)
+            self.evidenced = False
+        if swapped is not None and swapped != self.swapped:
+            self.swapped = swapped
+            if self.evidenced:
+                self.sign = None
+                self.evidenced = False
+        if accepted is not None:
+            self.accepted = accepted
+
+    def apply(self, s: ConnectionSuggestion) -> ConnectionSuggestion:
+        """The suggestion as the user left it."""
+        source, target = (s.target, s.source) if self.swapped else (s.source, s.target)
+        return replace(s, source=source, target=target, polarity=self.sign,
+                       polarity_source=s.polarity_source if self.evidenced else "")
+
+
+# (table, source id, source label, target id, target label, occurrence).
+# Claude can return the same pair twice; the occurrence keeps the rows apart.
+_RowKey = tuple[str, str, str, str, str, int]
+
+
+def _row_keys(table: str, items: list[ConnectionSuggestion],
+              labels: dict[str, str]) -> list[_RowKey]:
+    seen: dict[tuple[str, str], int] = {}
+    keys: list[_RowKey] = []
+    for s in items:
+        n = seen.get((s.source, s.target), 0)
+        seen[(s.source, s.target)] = n + 1
+        keys.append((table, s.source, labels.get(s.source, s.source),
+                     s.target, labels.get(s.target, s.target), n))
+    return keys
+
+
+def _review_id(control: str, gen: int, table: str, i: int) -> str:
+    """Input id of a suggestion row's control ('pol', 'swap', 'accept') or of
+    the row itself ('row'). `gen` numbers the suggestion set, so a value from
+    an earlier set never reaches another connection (see `_row_id`)."""
+    return f"{control}_{gen}_{table}_{i}"
+
+
+def _row_text(s: ConnectionSuggestion, edit: _RowEdit, labels: dict[str, str],
+              rule_based: bool) -> tuple[str, str]:
+    """(rationale as suggested, rationale to show now); ROW_JS does the same
+    in the browser. A rule-based rationale states the sign, so picking another
+    one rewrites it. Claude's own words never state one (#41), so they stay
+    unless the row is reversed."""
+    a, b = labels.get(s.source, s.source), labels.get(s.target, s.target)
+    # The library writes the neutral verb in English.
+    base = (f"{a} {t('polarity.affects')} {b}"
+            if rule_based and s.polarity is None else s.rationale)
+    if not edit.swapped and (not rule_based or edit.sign == s.polarity):
+        return base, base
+    verb = t({"+": "wizard.verb_positive", "-": "wizard.verb_negative"}.get(
+        edit.sign or "", "polarity.affects"))
+    if edit.swapped:
+        a, b = b, a
+    return base, f"{a} {verb} {b}"
 
 
 def _render_suggestions_table(
     items: list[ConnectionSuggestion],
     *,
-    prefix: str,
+    table: str,
     title: str,
+    gen: int = 0,
+    edits: list[_RowEdit] | None = None,
     note: str | None = None,
     labels: dict[str, str] | None = None,
     rule_based: bool = False,
 ) -> ui.Tag:
-    """Render a suggestions table with accept-checkboxes.
+    """Render a suggestions table with a sign picker, a reverse control and an
+    accept checkbox per row.
+
+    `table` is 'sp3' (rule-based) or 'sp4' (Claude); with `gen` it makes the
+    input ids (`_review_id`). `edits` is the state of each row, in the order
+    of `items`; None shows the rows as suggested.
 
     `rule_based` (K1b) adds R's Strength and Confidence (1-5) columns; the
     Claude table keeps its single 0..1 column, labelled Score.
@@ -354,9 +481,6 @@ def _render_suggestions_table(
     column is based on, which differs between the rule-based and Claude
     tables.
 
-    `prefix` is the input-id prefix ('accept_sp3_' or 'accept_sp4_').
-    Extracted from the existing inline rendering in
-    _render_connection_review (SP1) to support the SP4 two-table flow.
     Column order: # | Source | Target | Polarity | Reverse | Strength |
     Confidence | Rationale | Accept for the rule-based table; the Claude
     table has a single Score column in place of Strength and Confidence.
@@ -374,36 +498,48 @@ def _render_suggestions_table(
         ui.tags.th(t("wizard.rationale")),
         ui.tags.th(t("wizard.accept")),
     ))
-    # Per-row polarity switch and reverse control (feedback #17, ported from
-    # R's connection review). Ids: pol_sp3_0, swap_sp3_0 next to accept_sp3_0.
-    tag = prefix.removeprefix("accept_")
     labels = labels or {}
-    for i, s in enumerate(items):
+    if edits is None:
+        edits = [_RowEdit.of(s) for s in items]
+    for i, (s, edit) in enumerate(zip(items, edits, strict=True)):
+        now = edit.apply(s)
+        base, shown = _row_text(s, edit, labels, rule_based)
         rows.append(ui.tags.tr(
             ui.tags.td(str(i + 1)),
-            ui.tags.td(s.source, class_="wiz-src"),
-            ui.tags.td(s.target, class_="wiz-tgt"),
+            ui.tags.td(now.source, class_="wiz-src"),
+            ui.tags.td(now.target, class_="wiz-tgt"),
             ui.tags.td(
-                ui.tags.span(s.polarity if s.polarity == "+" else "\u2212",
+                ui.tags.span("\u2212" if now.polarity == "-" else now.polarity or "",
                              class_="wiz-pol-label"),
-                ui.input_switch(f"pol_{tag}{i}", None, value=s.polarity == "+"),
+                sign_picker(_review_id("pol", gen, table, i), t,
+                            selected=now.polarity, source=now.polarity_source),
                 class_="wiz-pol",
             ),
-            ui.tags.td(ui.input_checkbox(f"swap_{tag}{i}", "\u21c4", value=False),
+            ui.tags.td(ui.input_checkbox(_review_id("swap", gen, table, i),
+                                         "\u21c4", value=edit.swapped),
                        class_="wiz-swap"),
             *([ui.tags.td(t(f"strength.{s.strength}"), class_="wiz-str"),
                ui.tags.td(str(s.confidence), class_="wiz-conf")] if rule_based
               else [ui.tags.td(f"{s.relevance:.2f}")]),
-            ui.tags.td(s.rationale, class_="wiz-rat"),
-            ui.tags.td(ui.input_checkbox(f"{prefix}{i}", "", value=False)),
+            ui.tags.td(shown, class_="wiz-rat"),
+            ui.tags.td(ui.input_checkbox(_review_id("accept", gen, table, i),
+                                         "", value=edit.accepted),
+                       class_="wiz-accept"),
+            id=resolve_id(_review_id("row", gen, table, i)),
             class_="wiz-sugg",
             **{
+                # Stable test hook; the ids change with every set.
+                "data-row": f"{table}_{i}",
                 "data-from-id": s.source, "data-to-id": s.target,
                 "data-from-label": labels.get(s.source, s.source),
                 "data-to-label": labels.get(s.target, s.target),
-                "data-pol": s.polarity, "data-rat": s.rationale,
+                "data-pol": s.polarity or "",
+                "data-evidenced": "1" if edit.evidenced else "",
+                "data-own-rationale": "" if rule_based else "1",
+                "data-rat": base,
                 "data-vpos": t("wizard.verb_positive"),
                 "data-vneg": t("wizard.verb_negative"),
+                "data-vnone": t("polarity.affects"),
             },
         ))
     return ui.tags.div(
@@ -418,6 +554,8 @@ def _render_connection_review(
     sp4_status: ClaudeBackendStatus,
     claude_available: bool,
     labels: dict[str, str] | None = None,
+    gens: dict[str, int] | None = None,
+    edits: dict[str, list[_RowEdit]] | None = None,
 ) -> ui.Tag:
     """Render the connection-review step (step 11).
 
@@ -425,8 +563,12 @@ def _render_connection_review(
     exists); SP4 Claude table below the Generate button after success.
     Empty-state branch preserves the SP1 'no_suggestions' message when
     SP3 is empty AND no Claude path.
+
+    `gens` and `edits` (per table: 'sp3', 'sp4') are the set numbers and row
+    states; without them the rows show as suggested.
     """
     parts: list[ui.Tag] = []
+    gens, edits = gens or {}, edits or {}
 
     # Empty-state branch: preserve the friendly SP1 message when there's
     # nothing to show AND no Claude path.
@@ -443,7 +585,7 @@ def _render_connection_review(
 
     # SP3 table — always shown (even if empty, for side-by-side layout).
     parts.append(_render_suggestions_table(
-        sp3, prefix="accept_sp3_",
+        sp3, table="sp3", gen=gens.get("sp3", 0), edits=edits.get("sp3"),
         title=t("wizard.suggestions_rule_based_n").format(n=len(sp3)),
         note=t("wizard.confidence_help_rules") if sp3 else None,
         labels=labels, rule_based=True,
@@ -490,7 +632,8 @@ def _render_connection_review(
                         class_="alert alert-info py-1",
                     ))
                 parts.append(_render_suggestions_table(
-                    outcome.suggestions, prefix="accept_sp4_",
+                    outcome.suggestions, table="sp4",
+                    gen=gens.get("sp4", 0), edits=edits.get("sp4"),
                     title=t("wizard.suggestions_claude_n").format(
                         n=len(outcome.suggestions)
                     ),
@@ -601,9 +744,20 @@ def ai_isa_wizard_ui() -> ui.Tag:
         ui.tags.style(
             "tr.wiz-sugg .shiny-input-container, tr.wiz-sugg .form-group"
             " { width: auto !important; margin: 0; }"
-            " tr.wiz-sugg td.wiz-pol { white-space: nowrap; }"
+            " tr.wiz-sugg .wiz-pol-label { display: inline-block; width: 1em; }"
             " tr.wiz-sugg td.wiz-pol .shiny-input-container"
-            " { display: inline-block; vertical-align: middle; margin-left: 6px; }"
+            " { display: inline-block; vertical-align: middle; }"
+            " tr.wiz-sugg td.wiz-pol { white-space: nowrap; }"
+            " tr.wiz-sugg td.wiz-pol select { width: 11rem; }"
+            " tr.wiz-sugg .sespy-sign-source { display: block; margin-left: 1.2em;"
+            " white-space: normal; max-width: 12rem; }"
+            # The column header names the picker; its label stays for screen
+            # readers.
+            " tr.wiz-sugg td.wiz-pol label { position: absolute; width: 1px;"
+            " height: 1px; overflow: hidden; clip-path: inset(50%);"
+            " white-space: nowrap; }"
+            " tr.wiz-needs-sign td.wiz-pol select { border-color: #dc3545;"
+            " box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25); }"
             " tr.wiz-sugg .form-check { margin: 0; min-height: 0; }"
             " .kb-chipbox { margin-bottom: 10px; }"
             " .kb-caption { font-size: 0.85rem; margin-bottom: 4px; }"
@@ -658,6 +812,13 @@ def ai_isa_wizard_server(
     # captures the generation at start; the observer compares before
     # writing wizard_claude_status. Stale results are silently discarded.
     wizard_claude_generation: reactive.Value[int] = reactive.Value(0)
+    # What the user did to the suggestion rows (#41): per connection, the row
+    # order of each table's current set, and each set's number (in the row
+    # ids). Plain, not reactive: a pick must not redraw the table. Every
+    # change of a set also changes a reactive the step render reads.
+    review: dict[_RowKey, _RowEdit] = {}
+    review_rows: dict[str, list[_RowKey]] = {"sp3": [], "sp4": []}
+    review_gen: dict[str, int] = {"sp3": 0, "sp4": 0}
     # Per-target counts for the freeform_multiple archetype's dynamic UI.
     freeform_counts: reactive.Value[dict[str, int]] = reactive.value({})
     _freeform_targets = ["drivers", "activities", "pressures", "states",
@@ -721,6 +882,61 @@ def ai_isa_wizard_server(
             freeform_counts.set(counts)
         wizard_step.set(idx)
 
+    # ---- Suggestion rows (#41) ----------------------------------------------
+
+    def _new_review_set(table: str, items: list[ConnectionSuggestion]) -> None:
+        """Start `table`'s next suggestion set.
+
+        The rule-based set is rebuilt on every Next into the review step, so
+        rows between two unchanged elements keep what the user did (R 1.37.2).
+        An element that was removed, renamed or renumbered gives other keys:
+        its rows start afresh, as evidence may no longer hold. A Claude set
+        always starts with nothing picked."""
+        with reactive.isolate():
+            labels = {e.id: e.label for e in project_data.get().isa_data.elements}
+        old = {key: review.pop(key) for key in review_rows[table]}
+        if table != "sp3":
+            old = {}
+        review_rows[table] = _row_keys(table, items, labels)
+        for key, s in zip(review_rows[table], items, strict=True):
+            edit = old.get(key) or _RowEdit.of(s)
+            edit.seen = edit.sign or ""     # what the new picker starts with
+            review[key] = edit
+        review_gen[table] += 1
+
+    def _reset_review() -> None:
+        """Start over: no suggestions, no picks, and no Claude table (or late
+        Claude result) from the previous run."""
+        _new_review_set("sp3", [])
+        _new_review_set("sp4", [])
+        wizard_suggestions_sp3.set([])
+        wizard_claude_status.set(_ClaudeIdle())
+        wizard_claude_generation.set(wizard_claude_generation.get() + 1)
+
+    def _sync_review() -> None:
+        """Take the rows' current input values into `review`."""
+        for table, keys in review_rows.items():
+            for i, key in enumerate(keys):
+                pol, swap, accept = (
+                    input[_review_id(c, review_gen[table], table, i)]
+                    for c in ("pol", "swap", "accept"))
+                review[key].absorb(
+                    pol() if pol.is_set() else None,
+                    swap() if swap.is_set() else None,
+                    accept() if accept.is_set() else None)
+
+    @reactive.effect
+    def _track_review() -> None:
+        # Follow every single change: the state depends on their order (a sign
+        # picked after Reverse counts, one from before it does not). Handlers
+        # that use the state sync first, as they may run before this effect.
+        wizard_step.get(), wizard_suggestions_sp3.get(), wizard_claude_status.get()
+        _sync_review()
+
+    def _row_edits() -> dict[str, list[_RowEdit]]:
+        return {table: [review[k] for k in keys]
+                for table, keys in review_rows.items()}
+
     # ---- Placeholders — Tasks 8-14 fill these in ----------------------------
 
     @reactive.effect
@@ -729,6 +945,7 @@ def ai_isa_wizard_server(
         if len(project_data.get().isa_data.elements) == 0:
             # Empty project — start directly without modal.
             wizard_answers.set({})
+            _reset_review()
             wizard_completed.set(False)
             wizard_step.set(0)
             wizard_active.set(True)
@@ -778,6 +995,7 @@ def ai_isa_wizard_server(
         freeform_counts.set({})
         pending.set({})
         _bump_gen(_freeform_targets)   # rows of the previous run never resurface
+        _reset_review()
         wizard_completed.set(False)
         wizard_active.set(True)
         wizard_step.set(0)
@@ -1109,8 +1327,9 @@ def ai_isa_wizard_server(
         if step_idx + 1 == 11:
             # Provenance (D9): the connection DB feeds these suggestions.
             add_reads(reference_reads, (r_kb.CONNECTION_DB_NAME,))
-            wizard_suggestions_sp3.set(
-                suggest_connections(_assemble_wizard_state(), snap))
+            suggestions = suggest_connections(_assemble_wizard_state(), snap)
+            _new_review_set("sp3", suggestions)
+            wizard_suggestions_sp3.set(suggestions)
 
         _enter_step(step_idx + 1)
 
@@ -1159,6 +1378,7 @@ def ai_isa_wizard_server(
             return
         state = _assemble_wizard_state()
         generation = wizard_claude_generation.get()
+        _new_review_set("sp4", [])
         wizard_claude_status.set(_ClaudeLoading())
         _claude_task(state, generation)
 
@@ -1219,6 +1439,7 @@ def ai_isa_wizard_server(
                 captured_generation, wizard_claude_generation.get(),
             )
             return
+        _new_review_set("sp4", outcome.suggestions)
         wizard_claude_status.set(_ClaudeReturned(outcome=outcome))
 
     @reactive.effect
@@ -1283,12 +1504,14 @@ def ai_isa_wizard_server(
         if wizard_step.get() == 11:
             # Defensively dismiss any open consent modal.
             ui.modal_remove()
+            _sync_review()      # the rule-based picks are kept for the next visit
+            _new_review_set("sp4", [])
             wizard_claude_status.set(_ClaudeIdle())
             # Bump generation; in-flight task results will fail the staleness check.
             wizard_claude_generation.set(
                 wizard_claude_generation.get() + 1
             )
-            # wizard_suggestions_sp3 will be repopulated on the next 10->11.
+            # wizard_suggestions_sp3 is rebuilt on the next 10->11.
         if wizard_step.get() <= 0:
             return  # can't go before step 0
         new_step_idx = wizard_step.get() - 1
@@ -1297,74 +1520,41 @@ def ai_isa_wizard_server(
         # and never saved by Next is discarded (K1 behaviour change).
         _enter_step(new_step_idx)
 
-    def _apply_row_edits(s: ConnectionSuggestion, tag: str, i: int) -> ConnectionSuggestion:
-        """A row's polarity switch and reverse control (feedback #17). An
-        input the browser never sent keeps the suggestion as it was."""
-        pol_in, swap_in = input[f"pol_{tag}_{i}"], input[f"swap_{tag}_{i}"]
-        polarity = s.polarity
-        if pol_in.is_set():
-            polarity = "+" if pol_in() else "-"
-        source, target = s.source, s.target
-        if swap_in.is_set() and swap_in():
-            source, target = target, source
-        if (source, target, polarity) == (s.source, s.target, s.polarity):
-            return s
-        return dataclasses.replace(s, source=source, target=target, polarity=polarity)
-
     @reactive.effect
     @reactive.event(input.wizard_finish, ignore_init=True)
-    def _on_finish() -> None:
+    async def _on_finish() -> None:
         # Hard guard — Finish is only rendered on step 11, but a stale click
         # event could still arrive — bail before mutating state.
         if wizard_step.get() != 11:
             return
 
+        _sync_review()
+        status = wizard_claude_status.get()
+        # The rule-based rows come first, so ties favour them in dedup.
+        tables = [("sp3", wizard_suggestions_sp3.get())]
+        if isinstance(status, _ClaudeReturned):
+            tables.append(("sp4", status.outcome.suggestions))
         accepted: list[ConnectionSuggestion] = []
-        read_failures = 0
+        unsigned: list[str] = []
+        for table, items in tables:
+            for i, (key, s) in enumerate(zip(review_rows[table], items, strict=True)):
+                edit = review[key]
+                if not edit.accepted:
+                    continue
+                if edit.sign is None:
+                    unsigned.append(_review_id("row", review_gen[table], table, i))
+                else:
+                    accepted.append(edit.apply(s))
 
-        # Read SP3 acceptances first (so ties favor SP3 in dedup).
-        for i, s in enumerate(wizard_suggestions_sp3.get()):
-            try:
-                if input[f"accept_sp3_{i}"]():
-                    accepted.append(_apply_row_edits(s, "sp3", i))
-            except SilentException:
-                raise   # Shiny session disconnect — propagate, don't swallow.
-            except KeyError as e:
-                _logger.warning("accept checkbox sp3_%d not found: %s", i, e)
-                read_failures += 1
-
-        # Read SP4 acceptances if any.
-        sp4_outcome = (
-            wizard_claude_status.get().outcome
-            if isinstance(wizard_claude_status.get(), _ClaudeReturned)
-            else None
-        )
-        if sp4_outcome:
-            for i, s in enumerate(sp4_outcome.suggestions):
-                try:
-                    if input[f"accept_sp4_{i}"]():
-                        accepted.append(_apply_row_edits(s, "sp4", i))
-                except SilentException:
-                    raise
-                except KeyError as e:
-                    _logger.warning("accept checkbox sp4_%d not found: %s", i, e)
-                    read_failures += 1
-
-        if read_failures:
-            # Deliberate abort-and-retry semantics: if ANY checkbox read
-            # fails, we surface the toast and require the user to click
-            # Finish again. Rationale: a failed read indicates a transient
-            # render/session issue; partial commit could lose the user's
-            # accept clicks they THINK they made (the failed-to-read
-            # checkbox might have been ON). Aborting protects against
-            # silent partial-acceptance. The trade-off: if the same
-            # transient race recurs on the next Finish click, the user
-            # gets stuck — but in practice render races are rare and
-            # idempotent retries succeed.
+        if unsigned:
+            # Refuse as a whole (#41): Finish ends the wizard, so leaving the
+            # unsigned rows out would lose them silently.
             ui.notification_show(
-                t("wizard.read_failures_n").format(n=read_failures),
+                t("polarity.finish_needs_sign").format(n=len(unsigned)),
                 type="warning", duration=6,
             )
+            await session.send_custom_message(
+                "sespy_wizard_needs_sign", {"row": session.ns(unsigned[0])})
             return
 
         # Delegate dedup to the shared helper. This keeps the production
@@ -1485,11 +1675,14 @@ def ai_isa_wizard_server(
             )
             with reactive.isolate():
                 labels = {el.id: el.label for el in project_data.get().isa_data.elements}
+                _sync_review()
             widget = _render_connection_review(
                 wizard_suggestions_sp3.get(),
                 wizard_claude_status.get(),
                 claude_available,
                 labels,
+                gens=review_gen,
+                edits=_row_edits(),
             )
         else:
             widget = ui.tags.div(f"Unknown archetype: {archetype}")

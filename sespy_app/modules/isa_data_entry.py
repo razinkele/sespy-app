@@ -20,19 +20,19 @@ from __future__ import annotations
 import dataclasses
 
 from sespy.constants import (
-    CONNECTION_POLARITY_LABELS,
     DAPSIWRM_ELEMENTS,
     DELAY_LEVELS,
     POLICY_TARGET_CODES,
 )
 from sespy.data_structure import Connection, Element, IsaData, Project
-from sespy.link_rules import note_for, seed_polarity
+from sespy.link_rules import note_for
 from sespy.response_register import references_to
 from sespy.utils import next_id
 from shiny import Inputs, Outputs, Session, module, reactive, render, ui
 
 from sespy_app.event_bus import EventBus
 from sespy_app.i18n import Translator, t
+from sespy_app.modules._sign_picker import read_sign, reset_sign, sign_picker
 
 
 def _prefix_for(element_type: str) -> str:
@@ -86,12 +86,7 @@ def isa_data_entry_ui() -> ui.Tag:
             ui.layout_columns(
                 ui.output_ui("source_picker"),
                 ui.output_ui("target_picker"),
-                ui.input_radio_buttons(
-                    "new_polarity", t("entry.polarity"),
-                    CONNECTION_POLARITY_LABELS,
-                    selected="+",
-                    inline=True,
-                ),
+                sign_picker("new_polarity", t),
                 ui.input_select(
                     "new_delay", t("entry.delay"),
                     {lvl: t(f"delay.{lvl}") for lvl in DELAY_LEVELS},
@@ -99,8 +94,10 @@ def isa_data_entry_ui() -> ui.Tag:
                 ),
                 ui.input_action_button("add_connection", t("entry.add_connection"),
                                        class_="btn btn-primary",
-                                       style="align-self: end;"),
-                col_widths=(3, 3, 2, 2, 2),
+                                       style="align-self: start;"),
+                # Room for "Reinforcing (+)": the sign must not be cut off. The
+                # button goes on a second row.
+                col_widths=(3, 3, 3, 3, 3),
             ),
             # Off-rule warning for the chosen pair (link_rules.note_for);
             # empty for canonical/extension/untyped pairs. The link still saves.
@@ -150,7 +147,7 @@ def isa_data_entry_server(
     # ---- Element-type-aware label pickers for connections ---------------
     # Both pickers re-render on every isa_change with no selected=, so they
     # fall back to their first choice. That choice is an empty "— choose —"
-    # entry, so a half-chosen pair never seeds a polarity or shows a note.
+    # entry, so a half-chosen pair never shows a note.
     def _picker_choices() -> dict[str, str]:
         elements = project_data.get().isa_data.elements
         if not elements:
@@ -182,15 +179,6 @@ def isa_data_entry_server(
         src_id, tgt_id = input.new_source(), input.new_target()
         with reactive.isolate():
             return _element(src_id), _element(tgt_id)
-
-    # ---- Polarity prefill from the link rules (R default_polarity_for_matrix)
-    @reactive.effect
-    def _seed_polarity():
-        src, tgt = _chosen_pair()
-        polarity = seed_polarity(src, tgt)
-        # Changing either endpoint re-seeds, overriding a manual choice (as R).
-        if polarity is not None:
-            ui.update_radio_buttons("new_polarity", selected=polarity)
 
     @output
     @render.ui
@@ -477,27 +465,34 @@ def isa_data_entry_server(
         except Exception:
             return
         if not src or not tgt:
-            ui.notification_show("Pick source and target elements.",
+            ui.notification_show(tr("isa.connection_needs_ends"),
                                  type="warning", duration=3)
             return
         if src == tgt:
-            ui.notification_show("Source and target must differ.",
+            ui.notification_show(tr("isa.connection_self_loop"),
                                  type="warning", duration=3)
             return
         isa = project_data.get().isa_data
         # Disallow exact duplicates (same source + target). The R app
         # allows them; we don't, because edge-DataSet keys collide in vis.js.
         if any(c.source == src and c.target == tgt for c in isa.connections):
-            ui.notification_show("That connection already exists.",
+            ui.notification_show(tr("isa.connection_exists"),
+                                 type="warning", duration=3)
+            return
+        # The sign is the user's to choose (razinkele/SESPy#41): no default.
+        sign = read_sign(input.new_polarity())
+        if sign is None:
+            ui.notification_show(tr("polarity.add_needs_sign"),
                                  type="warning", duration=3)
             return
         new = Connection(source=src, target=tgt,
-                         polarity=input.new_polarity() or "+",
+                         polarity=sign,
                          delay=input.new_delay() or "immediate")
         _replace(IsaData(
             elements=isa.elements,
             connections=[*isa.connections, new],
         ))
+        reset_sign(session, "new_polarity")
 
     @reactive.effect
     @reactive.event(input.remove_connection, ignore_init=True)

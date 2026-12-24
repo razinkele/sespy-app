@@ -1,8 +1,6 @@
-"""P1a — ISA entry: empty first picker choice, polarity prefill and the
-off-rule note, in memory with shiny.testserver (spec §3.4, §10).
-
-update_radio_buttons only sends a client message that test_server does not
-reflect back into inputs, so the tests record the calls instead.
+"""P1a — ISA entry: empty first picker choice and the off-rule note, in memory
+with shiny.testserver (spec §3.4, §10). The sign is never pre-filled from the
+link rules (#41): see test_isa_entry_sign.py.
 """
 from __future__ import annotations
 
@@ -35,10 +33,7 @@ def entry(monkeypatch):
     # The module labels its pickers with the module-level t(); give it the
     # real translations for this test only (restored by monkeypatch).
     monkeypatch.setattr(i18n, "_default_translator", TR)
-    radio: list[dict] = []
     toasts: list[str] = []
-    monkeypatch.setattr(shiny.ui, "update_radio_buttons",
-                        lambda id, **kw: radio.append({"id": id, **kw}))
     monkeypatch.setattr(shiny.ui, "notification_show",
                         lambda msg, **kw: toasts.append(str(msg)))
     holder: list[reactive.Value[Project]] = []
@@ -50,7 +45,7 @@ def entry(monkeypatch):
                               translator=TR)
 
     with test_server(server) as ts:
-        yield ts, ts.make_scope("entry"), radio, toasts, holder
+        yield ts, ts.make_scope("entry"), toasts, holder
 
 
 def _note(scope):
@@ -79,41 +74,26 @@ def test_empty_project_keeps_the_no_elements_choice(monkeypatch):
     assert "(no elements yet)" in html and "choose" not in html
 
 
-def test_pressure_to_mpf_seeds_minus(entry):
-    _, scope, radio, *_ = entry
-    scope.set_inputs(new_source="P001", new_target="MPF2")
-    assert radio and radio[-1] == {"id": "new_polarity", "selected": "-"}
-
-
-def test_off_rule_pair_seeds_plus_and_shows_the_note(entry):
-    _, scope, radio, *_ = entry
+def test_off_rule_pair_shows_the_note(entry):
+    _, scope, *_ = entry
     scope.set_inputs(new_source="D001", new_target="GB01")
-    assert radio[-1] == {"id": "new_polarity", "selected": "+"}
     html = _note(scope)
     assert html and "sespy-off-rule-note" in html and "alert-warning" in html
     assert "Drivers" in html and "Goods &amp; Benefits" in html
 
 
-def test_changing_an_endpoint_reseeds(entry):
-    _, scope, radio, *_ = entry
-    scope.set_inputs(new_source="P001", new_target="MPF2")
-    scope.set_inputs(new_source="R001")            # R -> MPF is "+"
-    assert [c["selected"] for c in radio[-2:]] == ["-", "+"]
-
-
-def test_only_a_source_seeds_nothing_and_shows_no_note(entry):
-    _, scope, radio, *_ = entry
-    # new_target set explicitly to "": unset, the effect would never run and
-    # the test would pass vacuously.
+def test_only_a_source_shows_no_note(entry):
+    _, scope, *_ = entry
+    # new_target set explicitly to "": unset, the output would never render
+    # and the test would pass vacuously.
     scope.set_inputs(new_source="P001", new_target="")
-    assert radio == []
     assert _note(scope) is None
 
 
 def test_default_state_has_no_note(entry):
-    _, scope, radio, *_ = entry
+    _, scope, *_ = entry
     scope.set_inputs(new_source="", new_target="")
-    assert _note(scope) is None and radio == []
+    assert _note(scope) is None
 
 
 def test_canonical_pair_has_no_note(entry):
@@ -124,7 +104,7 @@ def test_canonical_pair_has_no_note(entry):
 
 def test_add_connection_refuses_an_empty_endpoint(entry):
     """Characterisation: _add_connection already refuses an empty endpoint."""
-    _, scope, _, toasts, holder = entry
+    _, scope, toasts, holder = entry
     scope.set_inputs(new_source="", new_target="D001", new_polarity="+",
                      new_delay="immediate", add_connection=0)
     scope.set_inputs(add_connection=1)
@@ -134,7 +114,7 @@ def test_add_connection_refuses_an_empty_endpoint(entry):
 
 
 def test_off_rule_link_still_saves(entry):
-    _, scope, _, toasts, holder = entry
+    _, scope, _toasts, holder = entry
     scope.set_inputs(new_source="D001", new_target="GB01", new_polarity="+",
                      new_delay="immediate", add_connection=0)
     scope.set_inputs(add_connection=1)
