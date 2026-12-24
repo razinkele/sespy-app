@@ -112,7 +112,47 @@ async def main():
         print("delay options:", delay_opts)
         assert delay_opts == ["immediate", "short", "long"], f"unexpected: {delay_opts}"
 
+        # --- the sign is the user's to choose (razinkele/SESPy#41) -----------
+        sign = "#entry-new_polarity"
+        status = ("n => (document.getElementById('entry-status_line')?.textContent || '')"
+                  ".includes(n + ' connections')")
+        refused = (".shiny-notification:has-text("
+                   "'Choose a sign for the connection before adding it.')")
+        assert await page.input_value(sign) == "", "a sign is chosen at the start"
+        await page.wait_for_function(status, arg=20, timeout=30000)
+
+        await page.select_option("#entry-new_source", "D001")
+        await page.select_option("#entry-new_target", "GB01")
+        await page.click("#entry-add_connection")
+        await page.wait_for_selector(refused, timeout=15000)
+        await page.wait_for_function(status, arg=20, timeout=5000)
+        print("Add refused without a sign")
         await page.screenshot(path="tests/screenshots/data_entry.png")
+
+        await page.select_option(sign, "-")
+        await page.click("#entry-add_connection")
+        await page.wait_for_function(status, arg=21, timeout=30000)
+        # The new row is the last one; its polarity must be the sign picked.
+        await page.wait_for_function(
+            "() => Array.from(document.querySelectorAll('#entry-connections_table tbody tr'))"
+            ".some(r => { const c = Array.from(r.cells).map(x => x.textContent.trim());"
+            " return c.some(x => x.startsWith('D001')) && c.some(x => x.startsWith('GB01'))"
+            " && c.includes('-'); })", timeout=15000)
+        await page.wait_for_function(
+            "() => document.getElementById('entry-new_polarity').value === ''", timeout=15000)
+        print("D001 -> GB01 added with '-', picker back to unset")
+
+        # The server must see the reset too, not only the page: a second Add
+        # without a new choice is refused.
+        await page.wait_for_selector(refused, state="detached", timeout=15000)
+        await page.wait_for_function(
+            "() => document.getElementById('entry-new_source')?.value === ''", timeout=15000)
+        await page.select_option("#entry-new_source", "D002")
+        await page.select_option("#entry-new_target", "GB01")
+        await page.click("#entry-add_connection")
+        await page.wait_for_selector(refused, timeout=15000)
+        await page.wait_for_function(status, arg=21, timeout=5000)
+        print("second Add refused: the reset reached the server")
 
         print("\ndata-entry e2e assertions pass — add propagates 5-way")
         await browser.close()
