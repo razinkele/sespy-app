@@ -10,12 +10,13 @@ editing here (that lives in Edit Data).
 from __future__ import annotations
 
 from sespy import network
-from sespy.constants import CONNECTION_POLARITY_LABELS, DELAY_LEVELS
+from sespy.constants import DELAY_LEVELS
 from sespy.data_structure import IsaData, Rating
 from shiny import Inputs, Outputs, Session, module, reactive, render, ui
 
 from sespy_app.event_bus import EventBus
 from sespy_app.i18n import Translator, t
+from sespy_app.modules._sign_picker import read_sign, sign_picker
 
 _STRENGTHS = ("weak", "medium", "strong")
 
@@ -201,9 +202,7 @@ def rate_connections_server(
         ex = next((r for r in conn.ratings if r.rater_id == rater), None)
         return ui.div(
             ui.h5(t("rate.your_rating")),
-            ui.input_radio_buttons("ed_polarity", t("rate.polarity"),
-                                   CONNECTION_POLARITY_LABELS,
-                                   selected=ex.polarity if ex else "+", inline=True),
+            sign_picker("ed_polarity", t, selected=ex.polarity if ex else None),
             ui.input_select("ed_strength", t("rate.strength"),
                             {s: t(f"strength.{s}") for s in _STRENGTHS},
                             selected=ex.strength if ex else "medium"),
@@ -277,6 +276,10 @@ def rate_connections_server(
         if conn is None:
             ui.notification_show(t("rate.select_connection"), type="warning", duration=3)
             return
+        sign = read_sign(input.ed_polarity())
+        if sign is None:
+            ui.notification_show(t("polarity.rating_needs_sign"), type="warning", duration=5)
+            return
         rating = Rating(rater_id=rater,
                         strength=input.ed_strength() or "medium",
                         confidence=(
@@ -284,7 +287,7 @@ def rate_connections_server(
                             if input.ed_confidence() in (None, "")
                             else int(input.ed_confidence())
                         ),
-                        polarity=input.ed_polarity() or "+",
+                        polarity=sign,
                         delay=input.ed_delay() or "immediate")
         conns = list(project_data.get().isa_data.connections)
         conns[idx] = network.upsert_rating(conn, rating)
