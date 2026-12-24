@@ -131,6 +131,10 @@ async def main():
                 break
         assert saved2, f"2nd-rater save did not land (#ratings != 2): {cells2}"
 
+        # Saving redraws the "Rating as" list: it stays on the 2nd rater.
+        await page.wait_for_timeout(1000)
+        assert await page.input_value("#rate-rater") == ngo_id, "saving changed the rater"
+
         # Reveal: rater 2 has now submitted, so blind mode reveals the full peer list.
         # Re-click the row to ensure sel_idx is current (DataGrid may deselect on re-render).
         await page.click(RATE_ROW)

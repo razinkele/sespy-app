@@ -81,7 +81,17 @@ def rate_connections_server(
         shs = project_data.get().stakeholders
         if not shs:
             return ui.tags.p(t("rate.no_stakeholders"), class_="text-muted")
-        return ui.input_select("rater", t("rate.rating_as"), {s.id: s.name for s in shs})
+        # Every project change redraws this list, a saved rating included. Keep
+        # the person who is rating: without `selected` the browser goes back to
+        # the first one, and the next rating is saved in the wrong name.
+        with reactive.isolate():
+            try:
+                current = input.rater()
+            except Exception:
+                current = None
+        choices = {s.id: s.name for s in shs}
+        return ui.input_select("rater", t("rate.rating_as"), choices,
+                               selected=current if current in choices else None)
 
     @output
     @render.data_frame
