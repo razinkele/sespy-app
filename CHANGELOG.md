@@ -18,6 +18,7 @@ From 1.0.0 this is the sespy-app changelog; earlier entries are SESPy's (the app
 ### Changed
 - **Library pinned to `sespy` 1.24.2** (from 1.23.1, so it includes 1.24.0 and 1.24.1). Excel import now reads an optional `Biomass` column on the Elements sheet, and the report's Food web section, which appears once feeding links are marked, adds Biomass, Share and KS (keystoneness) columns for members with a biomass. The app has no control for biomass yet and does not list the cells it could not read.
 - **Leverage uncertainty intervals change for some diagrams**, mostly those without feedback, where one part of the score cannot be computed: the interval now measures the same thing as the score.
+- **Shiny 1.10 or later is required** (was 1.7), in `pyproject.toml` and `environment.yml`. An environment that holds an older Shiny gets it upgraded at the next install.
 - **Deploy and rollback scripts know the new store home.** `deploy/deploy.sh` moves the store to `<app dir>/logs` once, as above; a rollback with `deploy.sh --rollback` to an older release moves it back into `sespy_app/logs`, and `deploy/rollback_to_monolith.sh` moves it to the monolith's `sespy/logs`. A stray store a long-lived old session writes at a former path is set aside as `logs.rescued-*`, never deleted. If an unrelated `<app dir>/logs` without `feedback.db` is in the way, the deploy stops before changing anything. See `deploy/ROLLBACK.md` (including a manual step for anyone running an older tag's own `deploy.sh`).
 
 ## [1.4.2] — 2026-12-03
